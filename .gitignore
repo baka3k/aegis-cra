@@ -1,0 +1,16 @@
+# Python & virtualenv
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Downloaded external datasets & large archives
+cra-datasets/
+
+# Generated graph outputs (rebuild with build_graph.py)
+graph-output/
+
+# OS & editor files
+.DS_Store
+.vscode/
+.idea/
