@@ -56,6 +56,18 @@ cve-test/
 
 ## Setup & Usage
 
+### Quick Start (`Makefile`)
+
+```bash
+make doctor                  # Check deps, datasets, model cache, FalkorDB, Qdrant, MCP
+make sync                    # Download / refresh all datasets into cra-datasets/
+make build                   # Sync deps + download data + compile-check + build graph-output/
+make ingest ARGS="--reset"   # Push graph-output/ into FalkorDB & Qdrant
+make start                   # Start MCP server (streamable-http on http://127.0.0.1:8795/mcp)
+make status                  # Show MCP, FalkorDB, and Qdrant status + recent logs
+make stop                    # Stop MCP server
+```
+
 ### 1. Environment
 
 ```bash

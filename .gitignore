@@ -10,6 +10,9 @@ cra-datasets/
 # Generated graph outputs (rebuild with build_graph.py)
 graph-output/
 
+# Runtime PID/logs
+.run/
+
 # OS & editor files
 .DS_Store
 .vscode/
