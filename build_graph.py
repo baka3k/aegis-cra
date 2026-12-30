@@ -423,14 +423,60 @@ class GraphBuilder:
                     if v or p:
                         affected_pairs.append(f"{v}:{p}".strip(":"))
 
-                # Extract CVSS baseScore if present
+                # Extract CVSS baseScore, severity, and vector if present
                 cvss_score: Optional[float] = None
+                cvss_severity: Optional[str] = None
+                cvss_vector: Optional[str] = None
                 for m in cna.get("metrics") or []:
                     for k in ("cvssV4_0", "cvssV3_1", "cvssV3_0", "cvssV2_0"):
                         if k in m and isinstance(m[k], dict) and m[k].get("baseScore") is not None:
-                            cvss_score = m[k]["baseScore"]
+                            cvss_score = float(m[k]["baseScore"])
+                            cvss_severity = m[k].get("baseSeverity")
+                            cvss_vector = m[k].get("vectorString")
                             break
                     if cvss_score is not None:
+                        break
+                if cvss_score is not None and not cvss_severity:
+                    if cvss_score >= 9.0:
+                        cvss_severity = "CRITICAL"
+                    elif cvss_score >= 7.0:
+                        cvss_severity = "HIGH"
+                    elif cvss_score >= 4.0:
+                        cvss_severity = "MEDIUM"
+                    else:
+                        cvss_severity = "LOW"
+
+                # Extract compact affected versions summary
+                affected_versions: List[str] = []
+                for af in (cna.get("affected") or [])[:10]:
+                    prod_lbl = (af.get("product") or "").strip()
+                    for ver in (af.get("versions") or [])[:5]:
+                        status = ver.get("status") or ""
+                        if status and status.lower() != "affected":
+                            continue
+                        vstr = str(ver.get("version") or "").strip()
+                        lt = ver.get("lessThan") or ver.get("lessThanOrEqual")
+                        op = "<" if ver.get("lessThan") else "<="
+                        if lt and vstr and vstr not in ("0", "unspecified", "n/a"):
+                            spec = f"{vstr}..{op}{lt}"
+                        elif lt:
+                            spec = f"{op}{lt}"
+                        elif vstr:
+                            spec = vstr
+                        else:
+                            continue
+                        entry = f"{prod_lbl}: {spec}" if prod_lbl else spec
+                        if entry not in affected_versions:
+                            affected_versions.append(entry)
+                affected_versions = affected_versions[:12]
+
+                # Extract top reference URLs
+                references: List[str] = []
+                for ref in cna.get("references") or []:
+                    url = (ref.get("url") or "").strip()
+                    if url and url not in references:
+                        references.append(url)
+                    if len(references) >= 5:
                         break
 
                 self.add_node(
@@ -438,10 +484,14 @@ class GraphBuilder:
                     "CVE",
                     ref_id=cve_id,
                     domain="Vulnerability",
-                    description=en_desc[:1000],
+                    description=en_desc[:1200],
                     date_published=meta.get("datePublished"),
                     date_updated=meta.get("dateUpdated"),
                     cvss_score=cvss_score,
+                    severity=cvss_severity,
+                    cvss_vector=cvss_vector,
+                    affected_versions=affected_versions or None,
+                    references=references or None,
                     has_hardware_cwe=any(c in hw_cwes for c in cwe_ids),
                     source_file=zip_path.name,
                 )

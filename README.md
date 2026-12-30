@@ -23,7 +23,7 @@ flowchart LR
 cve-test/
 ├── build_graph.py           # Parses datasets -> graph-output/{nodes,edges}.jsonl + stats.json
 ├── ingest_graph_rag.py      # Loads JSONL into FalkorDB & embeds nodes into Qdrant (BAAI/bge-m3)
-├── cra_graphrag_mcp.py      # FastMCP server (default: Streamable HTTP, optional stdio)
+├── cra_graphrag_mcp.py      # FastMCP server (default: Streamable HTTP, 8 GraphRAG/CVE tools)
 ├── graph-output/            # Generated JSONL graph & stats.json
 ├── cra-datasets/            # Downloaded source datasets
 │   ├── ciso-assistant-frameworks/   # CRA, IEC 62443, ISO 27001:2022 YAMLs & mappings (sparse clone)
@@ -160,6 +160,8 @@ Connect your MCP client:
 | `get_entity(node_id, max_neighbors=40)` | Exact lookup by `id` or `ref_id` with incoming and outgoing neighbors |
 | `trace_compliance(query_or_id, max_hops=2, limit=40)` | Hybrid semantic + multi-hop traversal across `MAPS_TO`, `BRIDGES_TO`, `ADDRESSES_CWE`, `HAS_WEAKNESS` |
 | `assess_product(product_keyword, max_cves=20)` | Maps a product/vendor keyword to matching CVEs, CWEs (flagging `CWE-1194`), and related controls |
+| `search_cves(query, min_cvss, severity, cwe_id, vendor, product, hardware_only, published_after, sort_by, limit)` | Structured + optional semantic CVE search with `severity`, `cvss_vector`, `affected_versions`, `references`, and `cwes` |
+| `check_sbom_components(components, min_cvss=0.0, max_cves_per_component=10)` | Batch-check a list of `{vendor, product, version}` SBOM components against CVEs |
 | `execute_cypher(cypher, limit=50)` | Read-only Cypher query against `cra_security_kg` (write keywords blocked) |
 
 ## Caveats

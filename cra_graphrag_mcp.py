@@ -18,7 +18,9 @@ Tools exposed:
   3. get_entity
   4. trace_compliance
   5. assess_product
-  6. execute_cypher (read-only)
+  6. search_cves
+  7. check_sbom_components
+  8. execute_cypher (read-only)
 """
 
 import argparse
@@ -61,7 +63,7 @@ def _get_graph():
 def _get_qdrant() -> QdrantClient:
     global _qdrant
     if _qdrant is None:
-        _qdrant = QdrantClient(url=QDRANT_URL, timeout=30)
+        _qdrant = QdrantClient(url=QDRANT_URL, timeout=30, check_compatibility=False)
     return _qdrant
 
 
@@ -307,6 +309,188 @@ def assess_product(product_keyword: str, max_cves: int = 20) -> Dict[str, Any]:
         "cves": [{"id": r[0], "cvss": r[1], "hardware_cwe": r[2], "description": r[3]} for r in cve_rows],
         "weaknesses": [{"id": r[0], "name": r[1], "in_hw_view": r[2], "cve_count": r[3]} for r in cwe_rows],
         "related_controls": controls,
+    }
+
+
+@mcp.tool()
+def search_cves(
+    query: Optional[str] = None,
+    min_cvss: Optional[float] = None,
+    severity: Optional[str] = None,
+    cwe_id: Optional[str] = None,
+    vendor: Optional[str] = None,
+    product: Optional[str] = None,
+    hardware_only: bool = False,
+    published_after: Optional[str] = None,
+    sort_by: str = "cvss",
+    limit: int = 20,
+) -> Dict[str, Any]:
+    """
+    Structured CVE search across FalkorDB (and optional Qdrant semantic query).
+    Supports filtering by min_cvss, severity (CRITICAL/HIGH/MEDIUM/LOW), cwe_id,
+    vendor, product, hardware_only (CWE-1194), and published_after (ISO date e.g. '2026-01-01').
+    """
+    from qdrant_client.models import Range
+
+    g = _get_graph()
+    limit = max(1, min(int(limit), 100))
+
+    # Optional semantic pre-filter via Qdrant
+    candidate_ids: Optional[List[str]] = None
+    if query and query.strip():
+        vec = _get_embedder().encode([query.strip()], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
+        must = [FieldCondition(key="label", match=MatchValue(value="CVE"))]
+        if min_cvss is not None:
+            must.append(FieldCondition(key="cvss_score", range=Range(gte=float(min_cvss))))
+        if hardware_only:
+            must.append(FieldCondition(key="has_hardware_cwe", match=MatchValue(value=True)))
+        if severity:
+            must.append(FieldCondition(key="severity", match=MatchValue(value=severity.strip().upper())))
+        res = _get_qdrant().query_points(
+            collection_name=QDRANT_COLLECTION,
+            query=vec,
+            query_filter=Filter(must=must),
+            limit=min(limit * 4, 100),
+            with_payload=True,
+        )
+        candidate_ids = [p.payload["node_id"] for p in res.points if p.payload and p.payload.get("node_id")]
+        if not candidate_ids:
+            return {"count": 0, "results": []}
+
+    where = []
+    params: Dict[str, Any] = {"lim": limit}
+    match_clause = "MATCH (c:CVE)"
+
+    if candidate_ids is not None:
+        where.append("c.id IN $cids")
+        params["cids"] = candidate_ids
+    if min_cvss is not None:
+        where.append("coalesce(c.cvss_score, -1) >= $min_cvss")
+        params["min_cvss"] = float(min_cvss)
+    if severity:
+        where.append("toUpper(coalesce(c.severity, '')) = $sev")
+        params["sev"] = severity.strip().upper()
+    if hardware_only:
+        where.append("c.has_hardware_cwe = true")
+    if published_after:
+        where.append("coalesce(c.date_published, '') >= $pub_after")
+        params["pub_after"] = published_after.strip()
+    if cwe_id:
+        cid = cwe_id.strip().upper()
+        if not cid.startswith("CWE-"):
+            cid = f"CWE-{cid}"
+        match_clause += "-[:HAS_WEAKNESS]->(:CWE {id: $cwe_id})"
+        params["cwe_id"] = cid
+    if vendor or product:
+        match_clause += " MATCH (c)-[:AFFECTS]->(p:Product)"
+        if vendor:
+            where.append("toLower(coalesce(p.vendor, '')) CONTAINS $vendor")
+            params["vendor"] = vendor.strip().lower()
+        if product:
+            where.append("toLower(coalesce(p.name, '')) CONTAINS $product")
+            params["product"] = product.strip().lower()
+
+    where_sql = f" WHERE {' AND '.join(where)}" if where else ""
+    order_sql = (
+        "ORDER BY coalesce(c.date_published, '') DESC, coalesce(c.cvss_score, -1) DESC"
+        if sort_by == "date"
+        else "ORDER BY coalesce(c.cvss_score, -1) DESC, coalesce(c.date_published, '') DESC"
+    )
+    cypher = (
+        f"{match_clause}{where_sql} "
+        "WITH DISTINCT c "
+        "OPTIONAL MATCH (c)-[:HAS_WEAKNESS]->(w:CWE) "
+        "RETURN c.id, c.cvss_score, c.severity, c.cvss_vector, c.date_published, "
+        "c.has_hardware_cwe, c.affected_versions, c.references, left(c.description, 320), "
+        "collect(DISTINCT w.id) AS cwes "
+        f"{order_sql} LIMIT $lim"
+    )
+    rows = g.query(cypher, params).result_set
+    results = [
+        {
+            "id": r[0],
+            "cvss_score": r[1],
+            "severity": r[2],
+            "cvss_vector": r[3],
+            "date_published": r[4],
+            "has_hardware_cwe": r[5],
+            "affected_versions": r[6] or [],
+            "references": r[7] or [],
+            "description": r[8],
+            "cwes": r[9] or [],
+        }
+        for r in rows
+    ]
+    return {"count": len(results), "sort_by": sort_by, "results": results}
+
+
+@mcp.tool()
+def check_sbom_components(
+    components: List[Dict[str, str]],
+    min_cvss: float = 0.0,
+    max_cves_per_component: int = 10,
+) -> Dict[str, Any]:
+    """
+    Batch-check SBOM components against CVEs in FalkorDB.
+    Each component dict accepts: {"product": "...", "vendor": "... (optional)", "version": "... (optional)"}.
+    Note: version is echoed back for manual/caller verification against `affected_versions` ranges.
+    """
+    g = _get_graph()
+    max_cves_per_component = max(1, min(int(max_cves_per_component), 30))
+    findings = []
+    affected_count = 0
+
+    for comp in components[:200]:
+        prod = str(comp.get("product") or comp.get("name") or "").strip()
+        vend = str(comp.get("vendor") or "").strip()
+        ver = str(comp.get("version") or "").strip()
+        if not prod:
+            continue
+        where = ["toLower(p.name) CONTAINS $prod"]
+        params: Dict[str, Any] = {
+            "prod": prod.lower(),
+            "min_cvss": float(min_cvss),
+            "lim": max_cves_per_component,
+        }
+        if vend:
+            where.append("toLower(coalesce(p.vendor, '')) CONTAINS $vend")
+            params["vend"] = vend.lower()
+
+        rows = g.query(
+            f"MATCH (c:CVE)-[:AFFECTS]->(p:Product) WHERE {' AND '.join(where)} "
+            "AND coalesce(c.cvss_score, 0) >= $min_cvss "
+            "RETURN DISTINCT c.id, c.cvss_score, c.severity, c.has_hardware_cwe, "
+            "c.affected_versions, c.references, p.vendor, p.name "
+            "ORDER BY coalesce(c.cvss_score, -1) DESC LIMIT $lim",
+            params,
+        ).result_set
+
+        matches = [
+            {
+                "cve_id": r[0],
+                "cvss_score": r[1],
+                "severity": r[2],
+                "has_hardware_cwe": r[3],
+                "affected_versions": r[4] or [],
+                "references": r[5] or [],
+                "matched_vendor": r[6],
+                "matched_product": r[7],
+            }
+            for r in rows
+        ]
+        if matches:
+            affected_count += 1
+        findings.append({
+            "component": {"vendor": vend or None, "product": prod, "version": ver or None},
+            "match_count": len(matches),
+            "matches": matches,
+        })
+
+    return {
+        "checked_components": len(findings),
+        "components_with_cves": affected_count,
+        "min_cvss": float(min_cvss),
+        "findings": findings,
     }
 
 

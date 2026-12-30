@@ -208,7 +208,7 @@ def ingest_qdrant(
     dim = model.get_sentence_embedding_dimension()
     print(f"[Qdrant] Model loaded in {time.time() - t0:.1f}s (dim={dim})")
 
-    client = QdrantClient(url=qdrant_url, timeout=60)
+    client = QdrantClient(url=qdrant_url, timeout=60, check_compatibility=False)
     exists = client.collection_exists(collection)
     if exists and reset:
         client.delete_collection(collection)
@@ -218,12 +218,21 @@ def ingest_qdrant(
             collection_name=collection,
             vectors_config=VectorParams(size=dim, distance=Distance.COSINE),
         )
-        for field in ("domain", "label", "ref_id", "framework"):
-            try:
-                client.create_payload_index(collection, field_name=field, field_schema=PayloadSchemaType.KEYWORD)
-            except Exception:
-                pass
         print(f"[Qdrant] Created collection '{collection}' (dim={dim}, Cosine)")
+    for field, schema in [
+        ("domain", PayloadSchemaType.KEYWORD),
+        ("label", PayloadSchemaType.KEYWORD),
+        ("ref_id", PayloadSchemaType.KEYWORD),
+        ("framework", PayloadSchemaType.KEYWORD),
+        ("severity", PayloadSchemaType.KEYWORD),
+        ("cvss_score", PayloadSchemaType.FLOAT),
+        ("has_hardware_cwe", PayloadSchemaType.BOOL),
+        ("in_hw_view", PayloadSchemaType.BOOL),
+    ]:
+        try:
+            client.create_payload_index(collection, field_name=field, field_schema=schema)
+        except Exception:
+            pass
 
     t1 = time.time()
     total = 0
@@ -242,6 +251,11 @@ def ingest_qdrant(
                 "name": n.get("name"),
                 "framework": n.get("framework"),
                 "cvss_score": n.get("cvss_score"),
+                "severity": n.get("severity"),
+                "cvss_vector": n.get("cvss_vector"),
+                "date_published": n.get("date_published"),
+                "affected_versions": n.get("affected_versions"),
+                "references": n.get("references"),
                 "in_hw_view": n.get("in_hw_view"),
                 "has_hardware_cwe": n.get("has_hardware_cwe"),
                 "description": (n.get("description") or "")[:600],
