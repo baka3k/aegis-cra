@@ -1,0 +1,48 @@
+============================= test session starts ==============================
+platform darwin -- Python 3.14.7, pytest-9.2.0, pluggy-1.7.0 -- ./.venv/bin/python
+cachedir: .pytest_cache
+rootdir: .
+plugins: platformdirs-4.16.0, anyio-4.17.0, huggingface_hub-2.8.0
+collecting ... collected 39 items
+
+tests/test_build_graph.py::test_select_latest_cve_zip_and_fail_fast PASSED [  2%]
+tests/test_build_graph.py::test_parse_containers_adp_merges_cvss_cwe_kev PASSED [  5%]
+tests/test_build_graph.py::test_truncate_caps_preserve_up_to_limits PASSED [  7%]
+tests/test_build_graph.py::test_cwe_merge_preserves_hw_view_and_loads_guides PASSED [ 10%]
+tests/test_build_graph.py::test_cwe_xml_corrupt_sets_fallback PASSED     [ 12%]
+tests/test_build_graph.py::test_load_cwe_hardware_returns_set PASSED     [ 15%]
+tests/test_build_graph.py::test_ingest_defaults_skip_cve_embed_and_writes_meta PASSED [ 17%]
+tests/test_e2e_smoke.py::test_e2e_normalizer_dedup_and_schema PASSED     [ 20%]
+tests/test_e2e_smoke.py::test_e2e_roe_guard_loopback_proxy_audit_and_replay PASSED [ 23%]
+tests/test_e2e_smoke.py::test_e2e_skill_playbook_and_meta_contract PASSED [ 25%]
+tests/test_graphrag_mcp.py::test_assess_product_hw_view_controls PASSED  [ 28%]
+tests/test_graphrag_mcp.py::test_trace_compliance_includes_child_and_chapter PASSED [ 30%]
+tests/test_graphrag_mcp.py::test_search_cves_fallback_without_qdrant_cves PASSED [ 33%]
+tests/test_graphrag_mcp.py::test_execute_cypher_ro_query_and_limit PASSED [ 35%]
+tests/test_graphrag_mcp.py::test_graph_stats_returns_dataset_meta PASSED [ 38%]
+tests/test_normalizer.py::test_cross_tool_dedup_via_finding_key PASSED   [ 41%]
+tests/test_normalizer.py::test_three_tier_join_fallback_and_unmapped_cve PASSED [ 43%]
+tests/test_normalizer.py::test_split_freshness_and_fail_on_stale_exit_code PASSED [ 46%]
+tests/test_normalizer.py::test_secret_redaction_and_sarif_schema_validity PASSED [ 48%]
+tests/test_normalizer.py::test_schema_rejects_prod_pentest_without_roe_ref PASSED [ 51%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[web-api] PASSED [ 53%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[mobile] PASSED [ 56%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[firmware-iot] PASSED [ 58%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[cloud-iac] PASSED [ 61%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[cicd-supply-chain] PASSED [ 64%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[network-ot] PASSED [ 66%]
+tests/test_normalizer.py::test_enrich_sarif_all_surfaces_valid_schema[binary-dynamic] PASSED [ 69%]
+tests/test_normalizer.py::test_schema_rejects_unknown_surface PASSED     [ 71%]
+tests/test_roe_guard.py::test_roe_schema_rejects_prod_post_missing_sig_and_wildcard PASSED [ 74%]
+tests/test_roe_guard.py::test_verify_manifest_rejects_expired_symlink_and_bad_sig PASSED [ 76%]
+tests/test_roe_guard.py::test_proxy_blocks_scope_redirect_metadata_ips_methods_payloads_and_redacts_audit PASSED [ 79%]
+tests/test_roe_guard.py::test_proxy_blocks_prod_https_connect_without_mitm_ca PASSED [ 82%]
+tests/test_roe_guard.py::test_proxy_rate_limit_429 PASSED                [ 84%]
+tests/test_roe_guard.py::test_proxy_honors_kill_switch_env_and_file PASSED [ 87%]
+tests/test_roe_guard.py::test_check_cmd_blocks_nmap_and_bypass_flags_in_production PASSED [ 89%]
+tests/test_roe_guard.py::test_new_surfaces_preserve_production_blocks[cloud-iac] PASSED [ 92%]
+tests/test_roe_guard.py::test_new_surfaces_preserve_production_blocks[cicd-supply-chain] PASSED [ 94%]
+tests/test_roe_guard.py::test_new_surfaces_preserve_production_blocks[network-ot] PASSED [ 97%]
+tests/test_roe_guard.py::test_new_surfaces_preserve_production_blocks[binary-dynamic] PASSED [100%]
+
+============================== 39 passed in 1.33s ==============================

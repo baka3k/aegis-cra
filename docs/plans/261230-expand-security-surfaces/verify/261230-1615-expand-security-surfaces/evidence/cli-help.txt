@@ -1,0 +1,57 @@
+=== security_suite.normalizer --help ===
+usage: python -m security_suite.normalizer [-h] --input INPUT [INPUT ...]
+                                           --output OUTPUT
+                                           --env {local,staging,production,ci}
+                                           --surface {web-api,mobile,firmware-iot,cloud-iac,cicd-supply-chain,network-ot,binary-dynamic}
+                                           --surface-mode {code_security,pentest,compliance}
+                                           [--mcp-url MCP_URL]
+                                           [--vuln-db-dir VULN_DB_DIR]
+                                           [--roe-ref ROE_REF]
+                                           [--fail-on-stale]
+                                           [--timeout TIMEOUT]
+                                           [--max-input-bytes MAX_INPUT_BYTES]
+                                           [--max-results MAX_RESULTS]
+
+SARIF-first normalizer & CRA GraphRAG enricher
+
+options:
+  -h, --help            show this help message and exit
+  --input INPUT [INPUT ...]
+  --output OUTPUT
+  --env {local,staging,production,ci}
+  --surface {web-api,mobile,firmware-iot,cloud-iac,cicd-supply-chain,network-ot,binary-dynamic}
+  --surface-mode {code_security,pentest,compliance}
+  --mcp-url MCP_URL
+  --vuln-db-dir VULN_DB_DIR
+  --roe-ref ROE_REF
+  --fail-on-stale
+  --timeout TIMEOUT
+  --max-input-bytes MAX_INPUT_BYTES
+  --max-results MAX_RESULTS
+
+=== security_suite.roe_guard proxy --help ===
+usage: python -m security_suite.roe_guard proxy [-h] --manifest MANIFEST
+                                                --allowed-signers ALLOWED_SIGNERS
+                                                [--namespace NAMESPACE]
+                                                [--listen LISTEN]
+                                                [--audit-log AUDIT_LOG]
+                                                [--replay-out REPLAY_OUT]
+                                                [--kill-file KILL_FILE]
+                                                [--surface {web-api,mobile,firmware-iot,cloud-iac,cicd-supply-chain,network-ot,binary-dynamic}]
+                                                [--allow-private-upstream]
+                                                [--mitm-ca MITM_CA]
+                                                [--mitm-key MITM_KEY]
+
+options:
+  -h, --help            show this help message and exit
+  --manifest MANIFEST
+  --allowed-signers ALLOWED_SIGNERS
+  --namespace NAMESPACE
+  --listen LISTEN
+  --audit-log AUDIT_LOG
+  --replay-out REPLAY_OUT
+  --kill-file KILL_FILE
+  --surface {web-api,mobile,firmware-iot,cloud-iac,cicd-supply-chain,network-ot,binary-dynamic}
+  --allow-private-upstream
+  --mitm-ca MITM_CA
+  --mitm-key MITM_KEY

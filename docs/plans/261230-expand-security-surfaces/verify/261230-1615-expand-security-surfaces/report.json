@@ -1,0 +1,195 @@
+{
+  "schemaVersion": "2.0",
+  "date": "2026-12-30T09:15:00Z",
+  "plan": "docs/plans/261230-expand-security-surfaces/plan.md",
+  "phase": null,
+  "target": "docs/plans/261230-expand-security-surfaces",
+  "commit": "21a410d",
+  "tracks": ["cli"],
+  "mode": "standard",
+  "verdict": "PASS",
+  "passed": 6,
+  "failed": 0,
+  "unverified": 0,
+  "total": 6,
+  "scorePct": 100,
+  "evidenceFiles": 3,
+  "viewpoints": {
+    "VP1-SPEC": {
+      "status": "PASS",
+      "evidence": ["evidence/cli-help.txt", "evidence/e2e-cli.log"]
+    },
+    "VP2-SURFACE": {
+      "status": "PASS",
+      "evidence": ["evidence/cli-help.txt", "evidence/e2e-cli.log"]
+    },
+    "VP3-E2E": {
+      "status": "PASS",
+      "evidence": ["evidence/e2e-cli.log"]
+    },
+    "VP4-NEGATIVE": {
+      "status": "PASS",
+      "evidence": ["evidence/e2e-cli.log", "evidence/pytest.log"]
+    },
+    "VP5-SECURITY": {
+      "status": "PASS",
+      "evidence": ["evidence/pytest.log", "evidence/e2e-cli.log"]
+    },
+    "VP6-RUNTIME": {
+      "status": "PASS",
+      "evidence": ["evidence/e2e-cli.log", "evidence/pytest.log"]
+    }
+  },
+  "surfaceInventory": [
+    {
+      "name": "normalizer --surface choices (7 surfaces)",
+      "type": "cli_option",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/cli-help.txt"
+    },
+    {
+      "name": "roe_guard proxy --surface choices (7 surfaces)",
+      "type": "cli_option",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/cli-help.txt"
+    },
+    {
+      "name": "schemas/cra_security_sarif.schema.json surface enum (7 surfaces)",
+      "type": "schema_enum",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/e2e-cli.log"
+    },
+    {
+      "name": "skills/shared/surfaces/cloud-iac.md",
+      "type": "playbook",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/shared/surfaces/cicd-supply-chain.md",
+      "type": "playbook",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/shared/surfaces/network-ot.md",
+      "type": "playbook",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/shared/surfaces/binary-dynamic.md",
+      "type": "playbook",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/code-security-agent/SKILL.md",
+      "type": "role_skill",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/cra-compliance-agent/SKILL.md",
+      "type": "role_skill",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/cra-compliance-agent/evidence-checklist.md",
+      "type": "checklist",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    },
+    {
+      "name": "skills/pentest-agent/SKILL.md",
+      "type": "role_skill",
+      "expected": true,
+      "observed": true,
+      "interactive": true,
+      "status": "PASS",
+      "evidence": "evidence/pytest.log"
+    }
+  ],
+  "criteria": [
+    {
+      "id": "AC-1",
+      "status": "PASS",
+      "level": "e2e",
+      "viewpoints": ["VP1-SPEC", "VP2-SURFACE"],
+      "reqIds": ["REQ-01"],
+      "evidence": ["evidence/cli-help.txt", "evidence/e2e-cli.log"]
+    },
+    {
+      "id": "AC-2",
+      "status": "PASS",
+      "level": "integration",
+      "viewpoints": ["VP1-SPEC", "VP2-SURFACE"],
+      "reqIds": ["REQ-02"],
+      "evidence": ["evidence/pytest.log"]
+    },
+    {
+      "id": "AC-3",
+      "status": "PASS",
+      "level": "e2e",
+      "viewpoints": ["VP4-NEGATIVE", "VP5-SECURITY"],
+      "reqIds": ["REQ-03"],
+      "evidence": ["evidence/pytest.log", "evidence/e2e-cli.log"]
+    },
+    {
+      "id": "AC-4",
+      "status": "PASS",
+      "level": "integration",
+      "viewpoints": ["VP1-SPEC", "VP2-SURFACE", "VP5-SECURITY"],
+      "reqIds": ["REQ-04"],
+      "evidence": ["evidence/pytest.log"]
+    },
+    {
+      "id": "AC-5",
+      "status": "PASS",
+      "level": "e2e",
+      "viewpoints": ["VP3-E2E", "VP4-NEGATIVE", "VP6-RUNTIME"],
+      "reqIds": ["REQ-05"],
+      "evidence": ["evidence/e2e-cli.log"]
+    },
+    {
+      "id": "AC-6",
+      "status": "PASS",
+      "level": "unit",
+      "viewpoints": ["VP5-SECURITY", "VP6-RUNTIME"],
+      "reqIds": ["REQ-06"],
+      "evidence": ["evidence/pytest.log"]
+    }
+  ],
+  "failurePacket": null
+}

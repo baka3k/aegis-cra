@@ -1,0 +1,127 @@
+{
+  "schemaVersion": "1.0",
+  "plan": "docs/plans/261230-expand-security-surfaces/plan.md",
+  "runDir": "docs/plans/261230-expand-security-surfaces/verify/261230-1615-expand-security-surfaces",
+  "baseCommit": "21a410d",
+  "headCommit": "36035967a4101a5ef5800e37d889f53597381d40",
+  "verdict": "PASS",
+  "riskTouched": true,
+  "riskPaths": [
+    "security_suite/normalizer.py",
+    "security_suite/roe_guard.py"
+  ],
+  "commits": [
+    "3603596"
+  ],
+  "hasMergeCommits": false,
+  "rollback": "git revert --no-edit 3603596",
+  "files": [
+    {
+      "path": "schemas/cra_security_sarif.schema.json",
+      "status": "M",
+      "added": 9,
+      "deleted": 1
+    },
+    {
+      "path": "security_suite/normalizer.py",
+      "status": "M",
+      "added": 13,
+      "deleted": 1
+    },
+    {
+      "path": "security_suite/roe_guard.py",
+      "status": "M",
+      "added": 13,
+      "deleted": 1
+    },
+    {
+      "path": "skills/code-security-agent/SKILL.md",
+      "status": "M",
+      "added": 4,
+      "deleted": 1
+    },
+    {
+      "path": "skills/cra-compliance-agent/SKILL.md",
+      "status": "M",
+      "added": 1,
+      "deleted": 1
+    },
+    {
+      "path": "skills/cra-compliance-agent/evidence-checklist.md",
+      "status": "A",
+      "added": 38,
+      "deleted": 0
+    },
+    {
+      "path": "skills/pentest-agent/SKILL.md",
+      "status": "M",
+      "added": 3,
+      "deleted": 0
+    },
+    {
+      "path": "skills/shared/surfaces/binary-dynamic.md",
+      "status": "A",
+      "added": 34,
+      "deleted": 0
+    },
+    {
+      "path": "skills/shared/surfaces/cicd-supply-chain.md",
+      "status": "A",
+      "added": 43,
+      "deleted": 0
+    },
+    {
+      "path": "skills/shared/surfaces/cloud-iac.md",
+      "status": "A",
+      "added": 39,
+      "deleted": 0
+    },
+    {
+      "path": "skills/shared/surfaces/network-ot.md",
+      "status": "A",
+      "added": 34,
+      "deleted": 0
+    },
+    {
+      "path": "tests/test_e2e_smoke.py",
+      "status": "M",
+      "added": 12,
+      "deleted": 0
+    },
+    {
+      "path": "tests/test_normalizer.py",
+      "status": "M",
+      "added": 33,
+      "deleted": 0
+    },
+    {
+      "path": "tests/test_roe_guard.py",
+      "status": "M",
+      "added": 24,
+      "deleted": 0
+    }
+  ],
+  "waivers": [],
+  "threatNote": {
+    "ok": true,
+    "missingFields": [],
+    "fields": {
+      "Assets": "** `roe_guard.py` production enforcement boundary, SARIF 2.1.0 enrichment pipeline (`normalizer.py`), CRA compliance matrix (`evidence-checklist.md`), and agent tool allowlists (`SKILL.md`).",
+      "Threats": "** Bypass of production HTTP-only restrictions via new `network-ot`/`binary-dynamic` surfaces; false `Pass` on procedural/physical CRA clauses; arbitrary shell execution via expanded scanner allowlists.",
+      "Mitigations": "** `roe_guard.py` `check_cmd` and `ROEPolicy` remain unchanged and enforce production blocks regardless of `--surface`; `network-ot.md` and `binary-dynamic.md` mandate `local`/`staging`/isolated lab only; `evidence-checklist.md` defaults all 13 clauses to `Manual Review`; `SKILL.md` hard rules preserve strict tool allowlists and fail-closed gates.",
+      "Residual risk": "** Low — static/local scanner execution still relies on operator/agent adherence to playbook timeouts and container/VM isolation for untrusted binaries (`binary-dynamic.md`).",
+      "Findings": "** critical=0 high=0 medium=0"
+    },
+    "findings": {
+      "critical": 0,
+      "high": 0,
+      "medium": 0
+    }
+  },
+  "evidenceFiles": [
+    "evidence/cli-help.txt",
+    "evidence/e2e-cli.log",
+    "evidence/pytest.log"
+  ],
+  "adrs": []
+}

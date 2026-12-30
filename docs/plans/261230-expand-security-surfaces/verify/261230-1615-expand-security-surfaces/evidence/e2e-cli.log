@@ -1,0 +1,62 @@
+Created isolated temp dir: <tmp>
+
+[E2E] surface=web-api env=staging exit=0
+validated=OK surface=web-api environment=staging finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[E2E] surface=mobile env=staging exit=0
+validated=OK surface=mobile environment=staging finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[E2E] surface=firmware-iot env=local exit=0
+validated=OK surface=firmware-iot environment=local finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[E2E] surface=cloud-iac env=ci exit=0
+validated=OK surface=cloud-iac environment=ci finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[E2E] surface=cicd-supply-chain env=ci exit=0
+validated=OK surface=cicd-supply-chain environment=ci finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[E2E] surface=network-ot env=local exit=0
+validated=OK surface=network-ot environment=local finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[E2E] surface=binary-dynamic env=local exit=0
+validated=OK surface=binary-dynamic environment=local finding_key=41ce802a8903992135283f00fe07cf004830b8ee5c7c5edba8bf8922541228ec
+
+[NEG-1] normalizer --surface unknown-surface exit=2
+stderr: usage: python -m security_suite.normalizer [-h] --input INPUT [INPUT ...]
+                                           --output OUTPUT
+                                           --env {local,staging,production,ci}
+                                           --surface {web-api,mobile,firmware-iot,cloud-iac,cicd-supply-chain,network-ot,binary-dynamic}
+                                           --surface-mode {code_security,pentest,compliance}
+                                           [--mcp-url MCP_URL]
+                                           [--vuln-db-dir VULN_DB_DIR]
+                                           [--roe-ref ROE_REF]
+                                           [--fail-on-stale]
+                                           [--timeout TIMEOUT]
+                                           [--max-input-bytes MAX_INPUT_BYTES]
+                                           [--max-results MAX_RESULTS]
+python -m security_suite.normalizer: error: argument --surface: invalid choice: 'unknown-surface' (choose from 'web-api', 'mobile', 'firmware-iot', 'cloud-iac', 'cicd-supply-chain', 'network-ot', 'binary-dynamic')
+
+[NEG-2] roe_guard proxy --surface unknown-surface exit=2
+stderr: usage: python -m security_suite.roe_guard proxy [-h] --manifest MANIFEST
+                                                --allowed-signers ALLOWED_SIGNERS
+                                                [--namespace NAMESPACE]
+                                                [--listen LISTEN]
+                                                [--audit-log AUDIT_LOG]
+                                                [--replay-out REPLAY_OUT]
+                                                [--kill-file KILL_FILE]
+                                                [--surface {web-api,mobile,firmware-iot,cloud-iac,cicd-supply-chain,network-ot,binary-dynamic}]
+                                                [--allow-private-upstream]
+                                                [--mitm-ca MITM_CA]
+                                                [--mitm-key MITM_KEY]
+python -m security_suite.roe_guard proxy: error: argument --surface: invalid choice: 'unknown-surface' (choose from 'web-api', 'mobile', 'firmware-iot', 'cloud-iac', 'cicd-supply-chain', 'network-ot', 'binary-dynamic')
+
+[NEG-3] roe_guard check-cmd --env production -- nmap exit=2
+stderr: usage: python -m security_suite.roe_guard check-cmd [-h] --manifest MANIFEST
+                                                    --allowed-signers ALLOWED_SIGNERS
+                                                    [--namespace NAMESPACE]
+                                                    --tool {nmap,nuclei,zap,ffuf}
+                                                    ...
+python -m security_suite.roe_guard check-cmd: error: the following arguments are required: --manifest, --allowed-signers, --tool
+
+ALL E2E & NEGATIVE CLI CHECKS PASSED
+Cleaned up temp dir: <tmp> (exists=False)
