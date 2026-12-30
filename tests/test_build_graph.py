@@ -120,6 +120,14 @@ def test_cwe_xml_corrupt_sets_fallback(tmp_path: Path) -> None:
     assert gb.load_cwe_catalog(cwe_dir) is True
 
 
+def test_load_cwe_hardware_returns_set() -> None:
+    gb = build_graph.GraphBuilder()
+    hw_cwes = gb.load_cwe_hardware()
+    assert isinstance(hw_cwes, set)
+    assert len(hw_cwes) > 0
+    assert all(cid.startswith("CWE-") for cid in hw_cwes)
+
+
 def test_ingest_defaults_skip_cve_embed_and_writes_meta(tmp_path: Path) -> None:
     assert ingest_graph_rag.resolve_skip_cve_embed(embed_cves=False, skip_cve_embed_alias=False) is True
     assert ingest_graph_rag.resolve_skip_cve_embed(embed_cves=False, skip_cve_embed_alias=True) is True
