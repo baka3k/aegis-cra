@@ -219,9 +219,53 @@ def test_check_cmd_blocks_nmap_and_bypass_flags_in_production(monkeypatch: pytes
     ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["-u", "https://app.example.com", "-tags", "http"])
     assert ok is True
 
+    # Double-dash bypass flags and attached port flag are blocked
+    ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["--proxy", "http://127.0.0.1:8080"])
+    assert ok is False
+    ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["--tags", "tcp"])
+    assert ok is False
+    ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["-p8080"])
+    assert ok is False
+
     monkeypatch.setenv("NO_PROXY", "*")
     ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["-u", "https://app.example.com"])
     assert ok is False
+
+
+def test_proxy_case_insensitive_headers_encoded_payload_and_hash_chain(tmp_path: Path) -> None:
+    manifest = _base_prod_manifest()
+    audit_log = tmp_path / "audit_chain.jsonl"
+    replay_out = tmp_path / "replay_chain.sarif"
+    store = roe_guard.AuditAndReplayStore(audit_log, replay_out, "roe.yaml#chain", "production", "web-api")
+    policy = roe_guard.ROEPolicy(manifest, "roe.yaml#chain", store)
+
+    # Lowercase method-override header MUST still be blocked
+    st, reason, _ = policy.evaluate_request("GET", "http://app.example.com/api", {"x-http-method-override": "DELETE"})
+    assert st == 403 and reason == "disallowed_http_method"
+
+    # Lowercase content-type header MUST still be blocked
+    st, reason, _ = policy.evaluate_request("GET", "http://app.example.com/upload", {"content-type": "multipart/form-data; boundary=abc"})
+    assert st == 403 and reason == "blocked_payload:file_upload"
+
+    # Percent-encoded payload MUST still be blocked
+    st, reason, _ = policy.evaluate_request("GET", "http://app.example.com/search?q=1+AND+sleep%285%29", {})
+    assert st == 403 and reason == "blocked_payload:time_based_sleep"
+
+    # Backslash traversal normalization
+    st, reason, _ = policy.evaluate_request("GET", "http://app.example.com/foo\\..\\admin/users", {})
+    assert st == 403 and reason == "excluded_path"
+
+    # IPv6 CONNECT authority parses cleanly and is rejected when out of scope
+    st, reason, _ = policy.evaluate_request("CONNECT", "[::1]:443", {})
+    assert st == 403 and reason == "https_connect_blocked_no_mitm_ca"
+
+    # Audit log hash chain links consecutive entries
+    store.log_event({"action": "blocked", "status": 403, "reason": "r1"})
+    store.log_event({"action": "blocked", "status": 403, "reason": "r2"})
+    lines = [json.loads(line) for line in audit_log.read_text(encoding="utf-8").splitlines()]
+    assert len(lines) == 2
+    assert lines[0]["prev_entry_sha256"] == "0" * 64
+    assert lines[1]["prev_entry_sha256"] == lines[0]["entry_sha256"]
 
 
 @pytest.mark.parametrize("surface", ["cloud-iac", "cicd-supply-chain", "network-ot", "binary-dynamic"])

@@ -20,6 +20,7 @@ import collections
 import datetime as dt
 import json
 import os
+import re
 import sys
 import time
 import uuid
@@ -40,6 +41,13 @@ DEFAULT_QDRANT_COLLECTION = os.getenv("QDRANT_COLLECTION", "cra_security_nodes")
 
 DEFAULT_EMBED_MODEL = os.getenv("EMBED_MODEL", "BAAI/bge-m3")
 UUID_NS = uuid.UUID("7f3f9f52-4150-4f3b-9b7a-8b9f1d0e5a11")
+_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+def _validate_ident(value: str, kind: str) -> str:
+    if not _IDENT_RE.match(value):
+        raise ValueError(f"Invalid Cypher {kind} identifier: {value!r}")
+    return value
 
 
 def load_jsonl(path: Path) -> List[Dict[str, Any]]:
@@ -93,7 +101,7 @@ def ingest_falkordb(
     nodes_by_label: Dict[str, List[Dict[str, Any]]] = collections.defaultdict(list)
     id_to_label: Dict[str, str] = {}
     for n in nodes:
-        lbl = n["label"]
+        lbl = _validate_ident(n["label"], "label")
         id_to_label[n["id"]] = lbl
         props = sanitize_props(n, exclude={"label"})
         nodes_by_label[lbl].append(props)
@@ -122,7 +130,7 @@ def ingest_falkordb(
     t1 = time.time()
     edges_grouped: Dict[tuple, List[Dict[str, Any]]] = collections.defaultdict(list)
     for e in edges:
-        src, tgt, rel = e["source"], e["target"], e["type"]
+        src, tgt, rel = e["source"], e["target"], _validate_ident(e["type"], "relationship")
         sl = id_to_label.get(src)
         tl = id_to_label.get(tgt)
         if not sl or not tl:

@@ -48,9 +48,15 @@ REDACTED_HEADERS = {
     "proxy-authorization",
     "cookie",
     "set-cookie",
+    "proxy-cookie",
     "x-api-key",
     "x-auth-token",
+    "x-access-token",
+    "x-session-token",
+    "x-csrf-token",
 }
+
+SENSITIVE_SINGLETON_HEADERS = {"host", "content-length", "transfer-encoding"}
 
 REDIRECT_STATUSES = {301, 302, 303, 307, 308}
 
@@ -265,12 +271,32 @@ def normalize_url_path(raw_path: str) -> str:
             break
         prev = decoded
         path = decoded
+    # Normalize Windows-style backslashes and strip semicolon path parameters
+    path = path.replace("\\", "/")
+    segments = [seg.split(";", 1)[0] for seg in path.split("/")]
+    path = "/".join(segments)
     if not path.startswith("/"):
         path = "/" + path
     norm = posixpath.normpath(path)
     if not norm.startswith("/"):
         norm = "/" + norm
     return norm
+
+
+def _decode_for_inspection(raw_value: str, rounds: int = 3) -> str:
+    val = raw_value
+    prev = None
+    for _ in range(rounds):
+        decoded = urllib.parse.unquote_plus(val)
+        if decoded == prev:
+            break
+        prev = decoded
+        val = decoded
+    return val
+
+
+def _lower_headers(headers: Dict[str, str]) -> Dict[str, str]:
+    return {k.lower(): v for k, v in headers.items()}
 
 
 def host_matches_allowlist(host: str, port: int, allowlist: List[str]) -> bool:
@@ -353,20 +379,24 @@ class AuditAndReplayStore:
         self.env = env
         self.surface = surface
         self._lock = threading.Lock()
+        self._prev_sha256 = "0" * 64
         self._replay_results: List[Dict[str, Any]] = []
         self.audit_log.parent.mkdir(parents=True, exist_ok=True)
         self.replay_out.parent.mkdir(parents=True, exist_ok=True)
 
     def log_event(self, event: Dict[str, Any]) -> None:
-        record = {
-            "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
-            "roe_ref": self.roe_ref,
-            **event,
-        }
-        line = json.dumps(record, sort_keys=True, ensure_ascii=False)
-        record["entry_sha256"] = hashlib.sha256(line.encode("utf-8")).hexdigest()
-        final_line = json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n"
         with self._lock:
+            record = {
+                "timestamp": dt.datetime.now(dt.timezone.utc).isoformat(),
+                "roe_ref": self.roe_ref,
+                "prev_entry_sha256": self._prev_sha256,
+                **event,
+            }
+            line = json.dumps(record, sort_keys=True, ensure_ascii=False)
+            digest = hashlib.sha256(line.encode("utf-8")).hexdigest()
+            record["entry_sha256"] = digest
+            self._prev_sha256 = digest
+            final_line = json.dumps(record, sort_keys=True, ensure_ascii=False) + "\n"
             with self.audit_log.open("a", encoding="utf-8") as fh:
                 fh.write(final_line)
                 fh.flush()
@@ -481,13 +511,18 @@ class ROEPolicy:
         if not self.bucket.allow():
             return 429, "rate_limit_exceeded", None
 
+        hdrs = _lower_headers(headers)
         method_up = method.upper()
         if method_up == "CONNECT":
             if self.env == "production" and not self.mitm_enabled:
                 return 403, "https_connect_blocked_no_mitm_ca", None
-            host, _, port_str = raw_url.partition(":")
-            port = int(port_str) if port_str.isdigit() else 443
-            if not host_matches_allowlist(host, port, self.manifest["target_allowlist"]):
+            try:
+                authority = urllib.parse.urlsplit(f"//{raw_url}")
+                host = authority.hostname or ""
+                port = authority.port if authority.port is not None else 443
+            except ValueError:
+                return 403, "out_of_scope_host", None
+            if not host or not host_matches_allowlist(host, port, self.manifest["target_allowlist"]):
                 return 403, "out_of_scope_host", None
             try:
                 pinned_ip = resolve_and_validate_host(host, port, self.env, self.allow_private_upstream)
@@ -496,15 +531,18 @@ class ROEPolicy:
             return 200, "allowed", pinned_ip
 
         parsed = urllib.parse.urlsplit(raw_url)
-        host = parsed.hostname or headers.get("Host", "").split(":", 1)[0]
+        host = parsed.hostname or hdrs.get("host", "").split(":", 1)[0]
         scheme = (parsed.scheme or "http").lower()
-        port = parsed.port or (443 if scheme == "https" else 80)
+        try:
+            port = parsed.port or (443 if scheme == "https" else 80)
+        except ValueError:
+            return 403, "out_of_scope_host", None
 
         if not host or not host_matches_allowlist(host, port, self.manifest["target_allowlist"]):
             return 403, "out_of_scope_host", None
 
         allowed_methods = [m.upper() for m in self.manifest["allowed_http_methods"]]
-        override = (headers.get("X-HTTP-Method-Override") or headers.get("X-Method-Override") or "").upper()
+        override = (hdrs.get("x-http-method-override") or hdrs.get("x-method-override") or "").upper()
         if method_up not in allowed_methods or (override and override not in allowed_methods):
             return 403, "disallowed_http_method", None
 
@@ -512,13 +550,15 @@ class ROEPolicy:
         if path_is_excluded(norm_path, self.manifest["excluded_paths"]):
             return 403, "excluded_path", None
 
-        # Payload class inspection across URL, query, content-type/headers, and body
+        # Payload class inspection across decoded URL, query, content-type/headers, and full bounded body
+        decoded_url = _decode_for_inspection(raw_url)
         inspect_blob = "\n".join(
             [
                 raw_url,
-                headers.get("Content-Type", ""),
-                headers.get("Content-Disposition", ""),
-                body[:65536].decode("utf-8", errors="ignore"),
+                decoded_url,
+                hdrs.get("content-type", ""),
+                hdrs.get("content-disposition", ""),
+                body[:MAX_BODY_BYTES].decode("utf-8", errors="ignore"),
             ]
         )
         blocked_cls = detect_blocked_payload(inspect_blob, self.manifest["blocked_payload_classes"])
@@ -593,13 +633,30 @@ class ROEProxyHandler(BaseHTTPRequestHandler):
             return
         try:
             self.connection.settimeout(IDLE_TIMEOUT_S)
-            headers_dict = {k: v for k, v in self.headers.items()}
-            length_raw = headers_dict.get("Content-Length")
+            seen_singletons: set[str] = set()
+            headers_dict: Dict[str, str] = {}
+            for k, v in self.headers.items():
+                kl = k.lower()
+                if kl in SENSITIVE_SINGLETON_HEADERS:
+                    if kl in seen_singletons:
+                        self._send_error_json(400, f"duplicate_header:{kl}")
+                        return
+                    seen_singletons.add(kl)
+                headers_dict[kl] = v
+
+            if "transfer-encoding" in headers_dict:
+                self._send_error_json(501, "transfer_encoding_not_supported")
+                return
+
+            length_raw = headers_dict.get("content-length")
             body = b""
             if length_raw is not None:
                 try:
                     length = int(length_raw)
                 except ValueError:
+                    self._send_error_json(400, "invalid_content_length")
+                    return
+                if length < 0:
                     self._send_error_json(400, "invalid_content_length")
                     return
                 if length > MAX_BODY_BYTES:
@@ -619,7 +676,7 @@ class ROEProxyHandler(BaseHTTPRequestHandler):
                 return
 
             parsed = urllib.parse.urlsplit(self.path)
-            host = parsed.hostname or headers_dict.get("Host", "").split(":", 1)[0]
+            host = parsed.hostname or headers_dict.get("host", "").split(":", 1)[0]
             scheme = (parsed.scheme or "http").lower()
             port = parsed.port or (443 if scheme == "https" else 80)
             target_path = parsed.path or "/"
@@ -629,7 +686,7 @@ class ROEProxyHandler(BaseHTTPRequestHandler):
             fwd_headers = {
                 k: v
                 for k, v in headers_dict.items()
-                if k.lower() not in ("proxy-connection", "proxy-authorization", "connection")
+                if k.lower() not in ("proxy-connection", "proxy-authorization", "connection", "transfer-encoding", "host")
             }
             fwd_headers["Host"] = parsed.netloc or host
 
@@ -742,9 +799,14 @@ def check_cmd(manifest: Dict[str, Any], tool: str, args: List[str]) -> Tuple[boo
             tok = args[i]
             tok_low = tok.lower()
             base_flag = tok_low.split("=", 1)[0]
-            if base_flag in FORBIDDEN_CMD_FLAGS:
+            # Normalize double-dash flags (--proxy -> -proxy) for uniform checking
+            norm_flag = base_flag[1:] if base_flag.startswith("--") else base_flag
+            if norm_flag in FORBIDDEN_CMD_FLAGS:
                 return False, f"Forbidden bypass flag in production: {tok}"
-            if tool_low == "nuclei" and base_flag in ("-tags", "-type", "-pt", "-protocol"):
+            # Reject attached short bypass flags (e.g., -p8080, -oout.txt)
+            if re.match(r"^-p\d+$", base_flag) or re.match(r"^-o[./~]", base_flag):
+                return False, f"Forbidden bypass flag in production: {tok}"
+            if tool_low == "nuclei" and norm_flag in ("-tags", "-type", "-pt", "-protocol"):
                 val = tok.split("=", 1)[1] if "=" in tok else (args[i + 1] if i + 1 < len(args) else "")
                 parts = {p.strip().lower() for p in val.split(",") if p.strip()}
                 bad = parts & FORBIDDEN_NUCLEI_TAGS
@@ -808,6 +870,15 @@ def main() -> None:
         sys.exit(0 if ok else 4)
 
     host, _, port_str = args.listen.partition(":")
+    if host.strip().lower() not in ("127.0.0.1", "localhost", "::1"):
+        try:
+            ip_obj = ipaddress.ip_address(host.strip().strip("[]"))
+            if not ip_obj.is_loopback:
+                print(f"ROE POLICY ERROR: proxy must bind to a loopback address, got {host}", file=sys.stderr)
+                sys.exit(4)
+        except ValueError:
+            print(f"ROE POLICY ERROR: proxy must bind to a loopback address, got {host}", file=sys.stderr)
+            sys.exit(4)
     port = int(port_str) if port_str else 8899
     store = AuditAndReplayStore(args.audit_log, args.replay_out, roe_ref, manifest["env"], args.surface)
     try:

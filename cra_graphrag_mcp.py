@@ -48,8 +48,12 @@ _qdrant = None
 _embedder = None
 
 _WRITE_RE = re.compile(
-    r"\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV|ALTER)\b",
+    r"\b(CREATE|MERGE|DELETE|DETACH|SET|REMOVE|DROP|LOAD\s+CSV|ALTER|CALL|FOREACH|EXPLAIN|PROFILE)\b",
     re.IGNORECASE,
+)
+
+_UNBOUNDED_REL_RE = re.compile(
+    r"\[[^\]]*\*(?!\s*\d+\s*\.\.\s*[1-5]\s*\])[^\]]*\]"
 )
 
 
@@ -97,13 +101,13 @@ def _val_to_json(val: Any) -> Any:
 
 
 def _run_ro_query(g: Any, cypher: str, params: Optional[Dict[str, Any]] = None, timeout: int = 5000):
-    """Execute a read-only Cypher query via FalkorDB ro_query with graceful client signature handling."""
-    if hasattr(g, "ro_query"):
-        try:
-            return g.ro_query(cypher, params or {}, timeout=timeout)
-        except TypeError:
-            return g.ro_query(cypher, params or {})
-    return g.query(cypher, params or {})
+    """Execute a read-only Cypher query via FalkorDB ro_query (fail-closed if unavailable)."""
+    if not hasattr(g, "ro_query"):
+        raise RuntimeError("FalkorDB client does not expose ro_query(); refusing read-write fallback.")
+    try:
+        return g.ro_query(cypher, params or {}, timeout=timeout)
+    except TypeError:
+        return g.ro_query(cypher, params or {})
 
 
 def _strip_comments_and_literals(cypher: str) -> str:
@@ -143,9 +147,9 @@ def _apply_effective_limit(cypher: str, max_limit: int) -> str:
 def graph_stats() -> Dict[str, Any]:
     """Return node/edge counts by label, domain, relationship type, and :DatasetMeta freshness."""
     g = _get_graph()
-    labels = g.query("MATCH (n) RETURN labels(n)[0] AS label, count(n) AS cnt ORDER BY cnt DESC").result_set
-    domains = g.query("MATCH (n) RETURN n.domain AS domain, count(n) AS cnt ORDER BY cnt DESC").result_set
-    rels = g.query("MATCH ()-[r]->() RETURN type(r) AS rel, count(r) AS cnt ORDER BY cnt DESC").result_set
+    labels = _run_ro_query(g, "MATCH (n) RETURN labels(n)[0] AS label, count(n) AS cnt ORDER BY cnt DESC").result_set
+    domains = _run_ro_query(g, "MATCH (n) RETURN n.domain AS domain, count(n) AS cnt ORDER BY cnt DESC").result_set
+    rels = _run_ro_query(g, "MATCH ()-[r]->() RETURN type(r) AS rel, count(r) AS cnt ORDER BY cnt DESC").result_set
 
     meta_out: Dict[str, Any] = {
         "dataset_timestamp": None,
@@ -157,7 +161,7 @@ def graph_stats() -> Dict[str, Any]:
         "source_versions": None,
     }
     try:
-        mrows = g.query("MATCH (m:DatasetMeta {id: 'current'}) RETURN m LIMIT 1").result_set
+        mrows = _run_ro_query(g, "MATCH (m:DatasetMeta {id: 'current'}) RETURN m LIMIT 1").result_set
         if mrows:
             mp = dict(mrows[0][0].properties) if hasattr(mrows[0][0], "properties") else {}
             sv = mp.get("source_versions")
@@ -234,7 +238,8 @@ def get_entity(node_id: str, max_neighbors: int = 40) -> Dict[str, Any]:
     g = _get_graph()
     max_neighbors = max(1, min(int(max_neighbors), 100))
 
-    found = g.query(
+    found = _run_ro_query(
+        g,
         "MATCH (n) WHERE n.id = $q OR n.ref_id = $q RETURN n LIMIT 1",
         {"q": node_id},
     ).result_set
@@ -244,13 +249,15 @@ def get_entity(node_id: str, max_neighbors: int = 40) -> Dict[str, Any]:
     node = _node_to_dict(found[0][0])
     eid = node["id"]
 
-    out_rows = g.query(
+    out_rows = _run_ro_query(
+        g,
         "MATCH (n {id: $id})-[r]->(m) "
         "RETURN type(r), r.rationale, r.note, m.id, labels(m)[0], m.domain, m.ref_id, m.name, m.description "
         "LIMIT $lim",
         {"id": eid, "lim": max_neighbors},
     ).result_set
-    in_rows = g.query(
+    in_rows = _run_ro_query(
+        g,
         "MATCH (m)-[r]->(n {id: $id}) "
         "RETURN type(r), r.rationale, r.note, m.id, labels(m)[0], m.domain, m.ref_id, m.name, m.description "
         "LIMIT $lim",
@@ -291,7 +298,8 @@ def trace_compliance(
     max_hops = max(1, min(int(max_hops), 3))
     limit = max(1, min(int(limit), 100))
 
-    seed = g.query(
+    seed = _run_ro_query(
+        g,
         "MATCH (n) WHERE n.id = $q OR n.ref_id = $q RETURN n.id, labels(n)[0], n.domain, n.name LIMIT 1",
         {"q": query_or_id},
     ).result_set
@@ -307,7 +315,8 @@ def trace_compliance(
         start_info = {**hits[0], "via": "semantic_search"}
 
     rel_filter = "MAPS_TO|BRIDGES_TO|ADDRESSES_CWE|CONTAINS_WEAKNESS|RELATED_WEAKNESS|HAS_WEAKNESS|HAS_SECTION|HAS_REQUIREMENT|CHILD_OF|HAS_CHAPTER"
-    rows = g.query(
+    rows = _run_ro_query(
+        g,
         f"MATCH p = (s {{id: $id}})-[:{rel_filter}*1..{max_hops}]-(t) "
         "WHERE t.id <> $id "
         "RETURN [n IN nodes(p) | {id: n.id, label: labels(n)[0], domain: n.domain, ref_id: n.ref_id, name: coalesce(n.name, left(n.description, 100))}] AS nodes, "
@@ -330,7 +339,8 @@ def assess_product(product_keyword: str, max_cves: int = 20) -> Dict[str, Any]:
     max_cves = max(1, min(int(max_cves), 50))
     kw = product_keyword.strip().lower()
 
-    prods = g.query(
+    prods = _run_ro_query(
+        g,
         "MATCH (p:Product) WHERE toLower(p.name) CONTAINS $kw OR toLower(coalesce(p.vendor, '')) CONTAINS $kw "
         "OPTIONAL MATCH (v:Vendor)-[:PRODUCES]->(p) "
         "RETURN p.id, p.name, v.name LIMIT 15",
@@ -341,7 +351,8 @@ def assess_product(product_keyword: str, max_cves: int = 20) -> Dict[str, Any]:
         return {"query": product_keyword, "matched_products": [], "cves": [], "weaknesses": [], "related_controls": []}
 
     prod_ids = [r[0] for r in prods]
-    cve_rows = g.query(
+    cve_rows = _run_ro_query(
+        g,
         "MATCH (c:CVE)-[:AFFECTS]->(p:Product) WHERE p.id IN $pids "
         "RETURN DISTINCT c.id, c.cvss_score, c.has_hardware_cwe, left(c.description, 220) "
         "ORDER BY coalesce(c.cvss_score, 0) DESC LIMIT $lim",
@@ -352,7 +363,8 @@ def assess_product(product_keyword: str, max_cves: int = 20) -> Dict[str, Any]:
     cwe_rows = []
     controls = []
     if cve_ids:
-        cwe_rows = g.query(
+        cwe_rows = _run_ro_query(
+            g,
             "MATCH (c:CVE)-[:HAS_WEAKNESS]->(w:CWE) WHERE c.id IN $cids "
             "RETURN DISTINCT w.id, w.name, w.in_hw_view, count(DISTINCT c) AS cve_count "
             "ORDER BY cve_count DESC LIMIT 20",
@@ -360,7 +372,8 @@ def assess_product(product_keyword: str, max_cves: int = 20) -> Dict[str, Any]:
         ).result_set
         cwe_ids = [r[0] for r in cwe_rows]
         if cwe_ids:
-            ctrl_rows = g.query(
+            ctrl_rows = _run_ro_query(
+                g,
                 "MATCH (w:CWE) WHERE w.id IN $wids "
                 "OPTIONAL MATCH (a:ASVSRequirement)-[:ADDRESSES_CWE]->(w) "
                 "OPTIONAL MATCH (v:CWEView {ref_id: 'CWE-1194'})-[:CONTAINS_WEAKNESS]->(hw:CWE)<-[:RELATED_WEAKNESS*0..1]-(w) "
@@ -555,7 +568,8 @@ def check_sbom_components(
             where.append("toLower(coalesce(p.vendor, '')) CONTAINS $vend")
             params["vend"] = vend.lower()
 
-        rows = g.query(
+        rows = _run_ro_query(
+            g,
             f"MATCH (c:CVE)-[:AFFECTS]->(p:Product) WHERE {' AND '.join(where)} "
             "AND coalesce(c.cvss_score, 0) >= $min_cvss "
             "RETURN DISTINCT c.id, c.cvss_score, c.severity, c.has_hardware_cwe, "
@@ -601,10 +615,10 @@ def execute_cypher(cypher: str, limit: int = 50) -> Dict[str, Any]:
         return {"error": "Stacked queries separated by ';' are blocked."}
     if re.search(r"\bUNION\b", stripped, flags=re.IGNORECASE):
         return {"error": "UNION queries are blocked."}
-    if re.search(r"-\s*\[\s*(?::[A-Za-z0-9_|]+)?\s*\*\s*\]\s*-", stripped):
-        return {"error": "Unbounded variable-length traversals [*] are blocked."}
+    if _UNBOUNDED_REL_RE.search(stripped):
+        return {"error": "Unbounded or excessive (>5 hops) variable-length traversals are blocked."}
     if _WRITE_RE.search(stripped):
-        return {"error": "Write operations are blocked; only read-only Cypher queries are allowed."}
+        return {"error": "Write operations and procedure calls are blocked; only read-only Cypher queries are allowed."}
 
     limit = max(1, min(int(limit), 200))
     safe_cypher = _apply_effective_limit(cypher, limit)
@@ -638,6 +652,11 @@ if __name__ == "__main__":
     args = parser.parse_args()
 
     if args.transport == "streamable-http":
+        if args.host.strip().lower() not in ("127.0.0.1", "localhost", "::1") and not os.getenv("MCP_AUTH_TOKEN"):
+            raise SystemExit(
+                f"ERROR: Refusing to bind unauthenticated MCP HTTP server to non-loopback host '{args.host}'. "
+                "Bind to 127.0.0.1 or set MCP_AUTH_TOKEN behind an authenticating reverse proxy."
+            )
         mcp.run(transport="streamable-http", host=args.host, port=args.port)
     else:
         mcp.run(transport="stdio")

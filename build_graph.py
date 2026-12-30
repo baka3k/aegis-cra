@@ -526,6 +526,8 @@ class GraphBuilder:
             if not src_dir.exists():
                 continue
             for md_path in sorted(src_dir.rglob("*.md")):
+                if md_path.is_symlink():
+                    continue
                 if md_path.name.lower() in ("readme.md", "contributing.md", "license.md"):
                     continue
                 rel_path = str(md_path.relative_to(root_dir))
@@ -676,7 +678,12 @@ class GraphBuilder:
                 if total_bytes > MAX_ZIP_TOTAL_BYTES:
                     raise RuntimeError(f"Cumulative decompressed size exceeded {MAX_ZIP_TOTAL_BYTES} bytes in {zip_path.name}")
                 try:
-                    raw = json.loads(zf.read(info.filename))
+                    with zf.open(info, "r") as member_fh:
+                        raw_bytes = member_fh.read(MAX_ZIP_ENTRY_BYTES + 1)
+                    if len(raw_bytes) > MAX_ZIP_ENTRY_BYTES:
+                        print(f"[warn] skipping oversized CVE entry {info.filename} (> {MAX_ZIP_ENTRY_BYTES} bytes)", file=sys.stderr)
+                        continue
+                    raw = json.loads(raw_bytes)
                 except Exception:
                     continue
                 parsed = parse_cve_record(raw, hw_cwes)

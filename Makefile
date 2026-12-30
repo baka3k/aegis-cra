@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: help deps sync sync-vuln-db build ingest test doctor start stop restart status logs
+.PHONY: help deps sync sync-vuln-db build ingest test doctor services-up services-stop start stop restart status logs
 
 VENV_PY     := .venv/bin/python
 UV          := uv
@@ -8,12 +8,16 @@ HOST        ?= 127.0.0.1
 PORT        ?= 8795
 TRANSPORT   ?= streamable-http
 EMBED_DEV   ?= mps
-FALKOR_HOST ?= 127.0.0.1
-FALKOR_PORT ?= 6379
-GRAPH       ?= cra_security_kg
-QDRANT_URL  ?= http://127.0.0.1:6333
-COLLECTION  ?= cra_security_nodes
-RUN_DIR     := .run
+FALKOR_HOST      ?= 127.0.0.1
+FALKOR_PORT      ?= 6379
+GRAPH            ?= cra_security_kg
+QDRANT_URL       ?= http://127.0.0.1:6333
+COLLECTION       ?= cra_security_nodes
+FALKOR_CONTAINER ?= cortex-falkordb
+QDRANT_CONTAINER ?= cortex-qdrant
+FALKOR_IMAGE     ?= falkordb/falkordb:latest
+QDRANT_IMAGE     ?= qdrant/qdrant:latest
+RUN_DIR          := .run
 PID_FILE    := $(RUN_DIR)/mcp.pid
 LOG_FILE    := $(RUN_DIR)/mcp.log
 ARGS        ?=
@@ -89,10 +93,10 @@ doctor: ## Check environment, dependencies, services, datasets, and MCP readines
 	fi; \
 	python3 -c "import socket; s=socket.create_connection(('$(FALKOR_HOST)', $(FALKOR_PORT)), 1); s.close()" >/dev/null 2>&1 \
 		&& echo "  [OK]   FalkorDB reachable ($(FALKOR_HOST):$(FALKOR_PORT))" \
-		|| { echo "  [MISS] FalkorDB unreachable ($(FALKOR_HOST):$(FALKOR_PORT))"; missing=1; }; \
+		|| { echo "  [MISS] FalkorDB unreachable ($(FALKOR_HOST):$(FALKOR_PORT)) — run 'make services-up'"; missing=1; }; \
 	curl -sf "$(QDRANT_URL)/collections" >/dev/null 2>&1 \
 		&& echo "  [OK]   Qdrant reachable ($(QDRANT_URL))" \
-		|| { echo "  [MISS] Qdrant unreachable ($(QDRANT_URL))"; missing=1; }; \
+		|| { echo "  [MISS] Qdrant unreachable ($(QDRANT_URL)) — run 'make services-up'"; missing=1; }; \
 	if [ -f "$(PID_FILE)" ] && kill -0 "$$(cat $(PID_FILE))" 2>/dev/null; then \
 		echo "  [OK]   MCP server running (pid $$(cat $(PID_FILE)), http://$(HOST):$(PORT)/mcp)"; \
 	else \
@@ -104,7 +108,44 @@ doctor: ## Check environment, dependencies, services, datasets, and MCP readines
 		echo "=== Result: SOME CHECKS FAILED (see [MISS] above) ==="; exit 1; \
 	fi
 
-start: ## Start CRA GraphRAG MCP server in background (default: streamable-http)
+services-up: ## Ensure FalkorDB & Qdrant Docker containers are running (localhost-bound)
+	@command -v docker >/dev/null 2>&1 || { echo "ERROR: docker not found. Install Docker Desktop / Colima / Docker Engine."; exit 1; }
+	@docker info >/dev/null 2>&1 || { echo "ERROR: Docker daemon is not running. Start Docker first."; exit 1; }
+	@if python3 -c "import socket; s=socket.create_connection(('$(FALKOR_HOST)', $(FALKOR_PORT)), 1); s.close()" >/dev/null 2>&1; then \
+		echo "[services] FalkorDB already reachable at $(FALKOR_HOST):$(FALKOR_PORT)"; \
+	elif docker ps -a --format '{{.Names}}' | grep -qx "$(FALKOR_CONTAINER)"; then \
+		echo "[services] Starting existing container $(FALKOR_CONTAINER)..."; \
+		docker start "$(FALKOR_CONTAINER)" >/dev/null; \
+	else \
+		echo "[services] Creating and starting $(FALKOR_CONTAINER) ($(FALKOR_IMAGE))..."; \
+		docker run -d --name "$(FALKOR_CONTAINER)" -p 127.0.0.1:$(FALKOR_PORT):6379 "$(FALKOR_IMAGE)" >/dev/null; \
+	fi
+	@if curl -sf "$(QDRANT_URL)/collections" >/dev/null 2>&1; then \
+		echo "[services] Qdrant already reachable at $(QDRANT_URL)"; \
+	elif docker ps -a --format '{{.Names}}' | grep -qx "$(QDRANT_CONTAINER)"; then \
+		echo "[services] Starting existing container $(QDRANT_CONTAINER)..."; \
+		docker start "$(QDRANT_CONTAINER)" >/dev/null; \
+	else \
+		echo "[services] Creating and starting $(QDRANT_CONTAINER) ($(QDRANT_IMAGE))..."; \
+		docker run -d --name "$(QDRANT_CONTAINER)" -p 127.0.0.1:6333:6333 -p 127.0.0.1:6334:6334 "$(QDRANT_IMAGE)" >/dev/null; \
+	fi
+	@for i in $$(seq 1 15); do \
+		python3 -c "import socket; s=socket.create_connection(('$(FALKOR_HOST)', $(FALKOR_PORT)), 1); s.close()" >/dev/null 2>&1 && \
+		curl -sf "$(QDRANT_URL)/collections" >/dev/null 2>&1 && \
+		{ echo "[services] FalkorDB and Qdrant are ready."; exit 0; }; \
+		sleep 1; \
+	done; \
+	echo "ERROR: Timed out waiting for FalkorDB/Qdrant readiness."; exit 1
+
+services-stop: ## Stop FalkorDB & Qdrant Docker containers (if running)
+	@for c in "$(FALKOR_CONTAINER)" "$(QDRANT_CONTAINER)"; do \
+		if docker ps --format '{{.Names}}' | grep -qx "$$c"; then \
+			echo "[services] Stopping $$c..."; \
+			docker stop "$$c" >/dev/null; \
+		fi; \
+	done
+
+start: services-up ## Ensure Docker stores are up and start MCP server in background (streamable-http)
 	@mkdir -p $(RUN_DIR)
 	@if [ -f "$(PID_FILE)" ] && kill -0 "$$(cat $(PID_FILE))" 2>/dev/null; then \
 		echo "[start] MCP server already running (pid $$(cat $(PID_FILE))) at http://$(HOST):$(PORT)/mcp"; \

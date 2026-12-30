@@ -123,7 +123,19 @@ def test_execute_cypher_ro_query_and_limit(monkeypatch) -> None:
     assert "error" in srv.execute_cypher("MATCH (n) RETURN n UNION MATCH (m) RETURN m")
     assert "error" in srv.execute_cypher("MATCH (n) RETURN n; MATCH (m) RETURN m")
     assert "error" in srv.execute_cypher("MATCH (n)-[*]-(m) RETURN m")
+    assert "error" in srv.execute_cypher("MATCH (n)-[r*]-(m) RETURN m")
+    assert "error" in srv.execute_cypher("MATCH (n)-[*1..]-(m) RETURN m")
+    assert "error" in srv.execute_cypher("MATCH (n)-[*1..50]-(m) RETURN m")
     assert "error" in srv.execute_cypher("MATCH (n) DETACH DELETE n")
+    assert "error" in srv.execute_cypher("CALL db.labels()")
+
+    # Fail-closed when ro_query is missing
+    class RWOnlyGraph:
+        def query(self, cypher, params=None):
+            raise AssertionError("Must not fall back to read-write query()")
+
+    with pytest.raises(RuntimeError):
+        srv._run_ro_query(RWOnlyGraph(), "MATCH (n) RETURN n")
 
 
 def test_graph_stats_returns_dataset_meta(monkeypatch) -> None:

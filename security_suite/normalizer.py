@@ -28,8 +28,14 @@ MAX_REDACT_DEPTH = 12
 
 _SECRET_PATTERNS = [
     re.compile(r"AKIA[0-9A-Z]{16}"),
+    re.compile(r"ASIA[0-9A-Z]{16}"),
+    re.compile(r"AIza[0-9A-Za-z_-]{35}"),
     re.compile(r"ghp_[A-Za-z0-9]{20,}"),
     re.compile(r"github_pat_[A-Za-z0-9_]{20,}"),
+    re.compile(r"glpat-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"npm_[A-Za-z0-9]{20,}"),
+    re.compile(r"pypi-[A-Za-z0-9_-]{20,}"),
     re.compile(r"sk-[A-Za-z0-9_-]{20,}"),
     re.compile(r"eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+"),
     re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----"),
@@ -61,7 +67,11 @@ def redact_text(text: str) -> str:
                     new_q.append((k, "<REDACTED>"))
                 else:
                     new_q.append((k, v))
-            return urllib.parse.urlunsplit((parts.scheme, parts.netloc, parts.path, urllib.parse.urlencode(new_q, safe="<>"), parts.fragment))
+            netloc = parts.netloc
+            if "@" in netloc:
+                _, hostpart = netloc.rsplit("@", 1)
+                netloc = f"<REDACTED>@{hostpart}"
+            return urllib.parse.urlunsplit((parts.scheme, netloc, parts.path, urllib.parse.urlencode(new_q, safe="<>"), parts.fragment))
 
         out = re.sub(r"https?://[^\s\"'<>]+", _clean_url, out)
     return out
@@ -501,10 +511,15 @@ def main() -> None:
     docs: List[Dict[str, Any]] = []
     cum_bytes = 0
     for inp in args.input:
-        if not inp.exists() or not inp.is_file():
+        try:
+            st = os.lstat(inp)
+        except OSError:
             print(f"ERROR: missing input file: {inp}", file=sys.stderr)
             sys.exit(2)
-        cum_bytes += inp.stat().st_size
+        if stat.S_ISLNK(st.st_mode) or not stat.S_ISREG(st.st_mode):
+            print(f"ERROR: --input must be a regular non-symlink file: {inp}", file=sys.stderr)
+            sys.exit(2)
+        cum_bytes += st.st_size
         if cum_bytes > args.max_input_bytes:
             print(f"ERROR: cumulative input bytes exceed {args.max_input_bytes}", file=sys.stderr)
             sys.exit(2)
