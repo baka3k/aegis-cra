@@ -1,0 +1,175 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.cra-security-suite/schemas/cra_security_sarif.schema.json",
+  "title": "CRA Security SARIF Extension",
+  "description": "Schema for SARIF 2.1.0 result.properties.cra_security",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "finding_key",
+    "tool_instance_id",
+    "detected_by",
+    "environment",
+    "surface",
+    "surface_mode",
+    "status",
+    "cwe_ids",
+    "cve_ids",
+    "remediation_ref",
+    "evidence",
+    "cra_mappings",
+    "kb_snapshot"
+  ],
+  "properties": {
+    "finding_key": {
+      "type": "string",
+      "minLength": 8,
+      "description": "Tool-agnostic SHA-256 hash of normalized_target + location_or_purl + cwe_or_cve_or_rule_family (MUST omit source_tool)"
+    },
+    "tool_instance_id": {
+      "type": "string",
+      "minLength": 8,
+      "description": "Provenance SHA-256 hash of source_tool + rule_id + location"
+    },
+    "detected_by": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "environment": {
+      "type": "string",
+      "enum": ["local", "staging", "production", "ci"]
+    },
+    "surface": {
+      "type": "string",
+      "enum": ["web-api", "mobile", "firmware-iot"]
+    },
+    "surface_mode": {
+      "type": "string",
+      "enum": ["code_security", "pentest", "compliance"]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "open",
+        "manual_review",
+        "blocked_pending_replay",
+        "fixed",
+        "false_positive",
+        "accepted_risk"
+      ]
+    },
+    "cwe_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^CWE-[0-9]+$"
+      }
+    },
+    "cve_ids": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^CVE-[0-9]{4}-[0-9]{4,}$"
+      }
+    },
+    "affected_component_purl": {
+      "type": ["string", "null"]
+    },
+    "affected_component_cpe": {
+      "type": ["string", "null"]
+    },
+    "roe_ref": {
+      "type": ["string", "null"],
+      "description": "Reference to verified ROE manifest (path#sha256); required non-null when environment == 'production' and surface_mode == 'pentest'"
+    },
+    "remediation_ref": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "evidence": {
+      "type": ["object", "array"]
+    },
+    "cra_mappings": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": true,
+        "required": ["mapping_source"],
+        "properties": {
+          "clause_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "mapping_source": {
+            "type": "string",
+            "enum": ["cve_direct", "cwe_fallback", "unmapped_cve"]
+          },
+          "edge_type": {
+            "type": ["string", "null"]
+          },
+          "rationale": {
+            "type": ["string", "null"]
+          },
+          "cwe_id": {
+            "type": ["string", "null"]
+          },
+          "cve_id": {
+            "type": ["string", "null"]
+          }
+        }
+      }
+    },
+    "kb_snapshot": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vuln_db_updated_at",
+        "frameworks_updated_at",
+        "vuln_db_stale",
+        "frameworks_stale",
+        "mcp_offline"
+      ],
+      "properties": {
+        "vuln_db_updated_at": {
+          "type": ["string", "null"]
+        },
+        "frameworks_updated_at": {
+          "type": ["string", "null"]
+        },
+        "vuln_db_stale": {
+          "type": "boolean"
+        },
+        "frameworks_stale": {
+          "type": "boolean"
+        },
+        "mcp_offline": {
+          "type": "boolean"
+        }
+      }
+    }
+  },
+  "if": {
+    "properties": {
+      "environment": { "const": "production" },
+      "surface_mode": { "const": "pentest" }
+    },
+    "required": ["environment", "surface_mode"]
+  },
+  "then": {
+    "properties": {
+      "roe_ref": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  }
+}

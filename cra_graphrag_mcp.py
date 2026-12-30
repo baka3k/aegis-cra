@@ -24,6 +24,7 @@ Tools exposed:
 """
 
 import argparse
+import json
 import os
 import re
 from typing import Any, Dict, List, Optional
@@ -95,13 +96,88 @@ def _val_to_json(val: Any) -> Any:
     return val
 
 
+def _run_ro_query(g: Any, cypher: str, params: Optional[Dict[str, Any]] = None, timeout: int = 5000):
+    """Execute a read-only Cypher query via FalkorDB ro_query with graceful client signature handling."""
+    if hasattr(g, "ro_query"):
+        try:
+            return g.ro_query(cypher, params or {}, timeout=timeout)
+        except TypeError:
+            return g.ro_query(cypher, params or {})
+    return g.query(cypher, params or {})
+
+
+def _strip_comments_and_literals(cypher: str) -> str:
+    """Strip Cypher comments (//, /* */) and quoted string literals for safety validation."""
+    s = re.sub(r"/\*.*?\*/", " ", cypher, flags=re.DOTALL)
+    s = re.sub(r"//[^\n]*", " ", s)
+    s = re.sub(r"'(?:\\.|[^'\\])*'", "''", s)
+    s = re.sub(r'"(?:\\.|[^"\\])*"', '""', s)
+    return s
+
+
+def _strip_trailing_comments_and_semicolons(cypher: str) -> str:
+    """Strip trailing comments/whitespace/semicolons before appending LIMIT."""
+    s = cypher.strip()
+    while True:
+        prev = s
+        s = re.sub(r"/\*.*?\*/\s*$", "", s, flags=re.DOTALL).strip()
+        s = re.sub(r"//[^\n]*$", "", s, flags=re.MULTILINE).strip() if s.splitlines() and s.splitlines()[-1].lstrip().startswith("//") else s
+        s = s.rstrip(";").strip()
+        if s == prev:
+            break
+    return s
+
+
+def _apply_effective_limit(cypher: str, max_limit: int) -> str:
+    """Ensure query ends with an effective LIMIT <= max_limit."""
+    cleaned = _strip_trailing_comments_and_semicolons(cypher)
+    m = re.search(r"\bLIMIT\s+(\d+)\s*$", cleaned, flags=re.IGNORECASE)
+    if m:
+        existing = int(m.group(1))
+        capped = min(existing, max_limit)
+        return re.sub(r"\bLIMIT\s+\d+\s*$", f"LIMIT {capped}", cleaned, flags=re.IGNORECASE)
+    return f"{cleaned} LIMIT {max_limit}"
+
+
 @mcp.tool()
 def graph_stats() -> Dict[str, Any]:
-    """Return node/edge counts by label, domain, and relationship type from FalkorDB and Qdrant."""
+    """Return node/edge counts by label, domain, relationship type, and :DatasetMeta freshness."""
     g = _get_graph()
     labels = g.query("MATCH (n) RETURN labels(n)[0] AS label, count(n) AS cnt ORDER BY cnt DESC").result_set
     domains = g.query("MATCH (n) RETURN n.domain AS domain, count(n) AS cnt ORDER BY cnt DESC").result_set
     rels = g.query("MATCH ()-[r]->() RETURN type(r) AS rel, count(r) AS cnt ORDER BY cnt DESC").result_set
+
+    meta_out: Dict[str, Any] = {
+        "dataset_timestamp": None,
+        "last_ingested_at": None,
+        "frameworks_updated_at": None,
+        "ingest_status": None,
+        "cve_mode": None,
+        "cwe_fallback_used": None,
+        "source_versions": None,
+    }
+    try:
+        mrows = g.query("MATCH (m:DatasetMeta {id: 'current'}) RETURN m LIMIT 1").result_set
+        if mrows:
+            mp = dict(mrows[0][0].properties) if hasattr(mrows[0][0], "properties") else {}
+            sv = mp.get("source_versions")
+            if isinstance(sv, str):
+                try:
+                    sv = json.loads(sv)
+                except Exception:
+                    pass
+            last_ing = mp.get("last_ingested_at")
+            meta_out = {
+                "dataset_timestamp": mp.get("dataset_timestamp"),
+                "last_ingested_at": last_ing,
+                "frameworks_updated_at": mp.get("frameworks_updated_at") or last_ing,
+                "ingest_status": mp.get("ingest_status"),
+                "cve_mode": mp.get("cve_mode"),
+                "cwe_fallback_used": mp.get("cwe_fallback_used"),
+                "source_versions": sv,
+            }
+    except Exception:
+        pass
 
     qdrant_points = None
     try:
@@ -117,6 +193,7 @@ def graph_stats() -> Dict[str, Any]:
         "edges_by_type": {r[0]: r[1] for r in rels},
         "qdrant_collection": QDRANT_COLLECTION,
         "qdrant_points": qdrant_points,
+        **meta_out,
     }
 
 
@@ -229,7 +306,7 @@ def trace_compliance(
         start_id = hits[0]["node_id"]
         start_info = {**hits[0], "via": "semantic_search"}
 
-    rel_filter = "MAPS_TO|BRIDGES_TO|ADDRESSES_CWE|CONTAINS_WEAKNESS|RELATED_WEAKNESS|HAS_WEAKNESS|HAS_SECTION|HAS_REQUIREMENT"
+    rel_filter = "MAPS_TO|BRIDGES_TO|ADDRESSES_CWE|CONTAINS_WEAKNESS|RELATED_WEAKNESS|HAS_WEAKNESS|HAS_SECTION|HAS_REQUIREMENT|CHILD_OF|HAS_CHAPTER"
     rows = g.query(
         f"MATCH p = (s {{id: $id}})-[:{rel_filter}*1..{max_hops}]-(t) "
         "WHERE t.id <> $id "
@@ -286,7 +363,8 @@ def assess_product(product_keyword: str, max_cves: int = 20) -> Dict[str, Any]:
             ctrl_rows = g.query(
                 "MATCH (w:CWE) WHERE w.id IN $wids "
                 "OPTIONAL MATCH (a:ASVSRequirement)-[:ADDRESSES_CWE]->(w) "
-                "OPTIONAL MATCH (v:CWEView)-[:CONTAINS_WEAKNESS]->(w)<-[:BRIDGES_TO]-(iec:Requirement)<-[:BRIDGES_TO]-(cra:Requirement) "
+                "OPTIONAL MATCH (v:CWEView {ref_id: 'CWE-1194'})-[:CONTAINS_WEAKNESS]->(hw:CWE)<-[:RELATED_WEAKNESS*0..1]-(w) "
+                "OPTIONAL MATCH (v)<-[:BRIDGES_TO]-(iec:Requirement)<-[:BRIDGES_TO]-(cra:Requirement) "
                 "RETURN DISTINCT w.id, a.ref_id, left(a.description, 120), iec.ref_id, iec.name, cra.ref_id, left(cra.description, 120) "
                 "LIMIT 40",
                 {"wids": cwe_ids},
@@ -335,27 +413,39 @@ def search_cves(
     g = _get_graph()
     limit = max(1, min(int(limit), 100))
 
-    # Optional semantic pre-filter via Qdrant
+    # Optional semantic pre-filter via Qdrant with FalkorDB text fallback when CVE vectors are absent
     candidate_ids: Optional[List[str]] = None
+    fallback_text_kw: Optional[str] = None
     if query and query.strip():
-        vec = _get_embedder().encode([query.strip()], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
-        must = [FieldCondition(key="label", match=MatchValue(value="CVE"))]
-        if min_cvss is not None:
-            must.append(FieldCondition(key="cvss_score", range=Range(gte=float(min_cvss))))
-        if hardware_only:
-            must.append(FieldCondition(key="has_hardware_cwe", match=MatchValue(value=True)))
-        if severity:
-            must.append(FieldCondition(key="severity", match=MatchValue(value=severity.strip().upper())))
-        res = _get_qdrant().query_points(
-            collection_name=QDRANT_COLLECTION,
-            query=vec,
-            query_filter=Filter(must=must),
-            limit=min(limit * 4, 100),
-            with_payload=True,
-        )
-        candidate_ids = [p.payload["node_id"] for p in res.points if p.payload and p.payload.get("node_id")]
-        if not candidate_ids:
-            return {"count": 0, "results": []}
+        q_clean = query.strip()
+        try:
+            vec = _get_embedder().encode([q_clean], normalize_embeddings=True, show_progress_bar=False)[0].tolist()
+            must = [FieldCondition(key="label", match=MatchValue(value="CVE"))]
+            if min_cvss is not None:
+                must.append(FieldCondition(key="cvss_score", range=Range(gte=float(min_cvss))))
+            if hardware_only:
+                must.append(FieldCondition(key="has_hardware_cwe", match=MatchValue(value=True)))
+            if severity:
+                must.append(FieldCondition(key="severity", match=MatchValue(value=severity.strip().upper())))
+            res = _get_qdrant().query_points(
+                collection_name=QDRANT_COLLECTION,
+                query=vec,
+                query_filter=Filter(must=must),
+                limit=min(limit * 4, 100),
+                with_payload=True,
+            )
+            hits = [p.payload["node_id"] for p in res.points if p.payload and p.payload.get("node_id")]
+            if hits:
+                candidate_ids = hits
+            elif len(q_clean) >= 3:
+                fallback_text_kw = q_clean.lower()
+            else:
+                return {"count": 0, "results": []}
+        except Exception:
+            if len(q_clean) >= 3:
+                fallback_text_kw = q_clean.lower()
+            else:
+                return {"count": 0, "results": []}
 
     where = []
     params: Dict[str, Any] = {"lim": limit}
@@ -364,6 +454,9 @@ def search_cves(
     if candidate_ids is not None:
         where.append("c.id IN $cids")
         params["cids"] = candidate_ids
+    elif fallback_text_kw is not None:
+        where.append("(toLower(c.id) CONTAINS $qkw OR toLower(coalesce(c.description, '')) CONTAINS $qkw)")
+        params["qkw"] = fallback_text_kw
     if min_cvss is not None:
         where.append("coalesce(c.cvss_score, -1) >= $min_cvss")
         params["min_cvss"] = float(min_cvss)
@@ -405,7 +498,7 @@ def search_cves(
         "collect(DISTINCT w.id) AS cwes "
         f"{order_sql} LIMIT $lim"
     )
-    rows = g.query(cypher, params).result_set
+    rows = _run_ro_query(g, cypher, params, timeout=5000).result_set
     results = [
         {
             "id": r[0],
@@ -421,7 +514,12 @@ def search_cves(
         }
         for r in rows
     ]
-    return {"count": len(results), "sort_by": sort_by, "results": results}
+    return {
+        "count": len(results),
+        "sort_by": sort_by,
+        "search_mode": "falkordb_fallback" if fallback_text_kw is not None else ("semantic" if candidate_ids is not None else "structured"),
+        "results": results,
+    }
 
 
 @mcp.tool()
@@ -431,9 +529,10 @@ def check_sbom_components(
     max_cves_per_component: int = 10,
 ) -> Dict[str, Any]:
     """
-    Batch-check SBOM components against CVEs in FalkorDB.
+    DEPRECATED / COARSE MATCH ONLY: For exact PURL/CPE/semver SBOM matching, use
+    Trivy or OSV-Scanner with the offline DB (`.cache/vuln-db`).
+    Batch-check SBOM components against CVEs in FalkorDB by keyword substring.
     Each component dict accepts: {"product": "...", "vendor": "... (optional)", "version": "... (optional)"}.
-    Note: version is echoed back for manual/caller verification against `affected_versions` ranges.
     """
     g = _get_graph()
     max_cves_per_component = max(1, min(int(max_cves_per_component), 30))
@@ -496,15 +595,25 @@ def check_sbom_components(
 
 @mcp.tool()
 def execute_cypher(cypher: str, limit: int = 50) -> Dict[str, Any]:
-    """Execute a read-only Cypher query against the `cra_security_kg` FalkorDB graph."""
-    if _WRITE_RE.search(cypher):
+    """Execute a read-only Cypher query against the `cra_security_kg` FalkorDB graph via ro_query."""
+    stripped = _strip_comments_and_literals(cypher)
+    if ";" in stripped.strip().rstrip(";"):
+        return {"error": "Stacked queries separated by ';' are blocked."}
+    if re.search(r"\bUNION\b", stripped, flags=re.IGNORECASE):
+        return {"error": "UNION queries are blocked."}
+    if re.search(r"-\s*\[\s*(?::[A-Za-z0-9_|]+)?\s*\*\s*\]\s*-", stripped):
+        return {"error": "Unbounded variable-length traversals [*] are blocked."}
+    if _WRITE_RE.search(stripped):
         return {"error": "Write operations are blocked; only read-only Cypher queries are allowed."}
+
     limit = max(1, min(int(limit), 200))
+    safe_cypher = _apply_effective_limit(cypher, limit)
     g = _get_graph()
-    res = g.query(cypher)
+    res = _run_ro_query(g, safe_cypher, {}, timeout=5000)
     headers = [h[1] if isinstance(h, (list, tuple)) and len(h) > 1 else str(h) for h in (res.header or [])]
-    rows = [[_val_to_json(cell) for cell in row] for row in (res.result_set or [])[:limit]]
-    return {"headers": headers, "row_count": len(rows), "truncated": len(res.result_set or []) > limit, "rows": rows}
+    raw_rows = res.result_set or []
+    rows = [[_val_to_json(cell) for cell in row] for row in raw_rows[:limit]]
+    return {"headers": headers, "row_count": len(rows), "truncated": len(raw_rows) > limit, "rows": rows}
 
 
 if __name__ == "__main__":

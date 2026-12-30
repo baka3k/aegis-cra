@@ -1,8 +1,9 @@
 SHELL := /bin/bash
-.PHONY: help deps sync build ingest doctor start stop restart status logs
+.PHONY: help deps sync sync-vuln-db build ingest test doctor start stop restart status logs
 
 VENV_PY     := .venv/bin/python
 UV          := uv
+VULN_DB_DIR ?= .cache/vuln-db
 HOST        ?= 127.0.0.1
 PORT        ?= 8795
 TRANSPORT   ?= streamable-http
@@ -23,16 +24,30 @@ help: ## Show available make targets
 deps: ## Create .venv and install Python dependencies via uv
 	@command -v $(UV) >/dev/null 2>&1 || { echo "ERROR: uv not found. Install from https://astral.sh/uv"; exit 1; }
 	@test -x $(VENV_PY) || $(UV) venv .venv
-	@$(UV) pip install --python $(VENV_PY) falkordb qdrant-client fastmcp sentence-transformers torch
+	@$(UV) pip install --python $(VENV_PY) falkordb qdrant-client fastmcp sentence-transformers torch pyyaml pytest jsonschema
 
 sync: ## Download / refresh CRA, IEC 62443, OWASP, SBOM, CWE-1194, and CVE v5 datasets
 	@chmod +x scripts/sync_datasets.sh
 	@./scripts/sync_datasets.sh
 
+sync-vuln-db: ## Download offline vulnerability DB for Trivy (and note OSV-Scanner)
+	@command -v trivy >/dev/null 2>&1 || { echo "ERROR: trivy not found. Install via 'brew install trivy' or https://trivy.dev"; exit 1; }
+	@mkdir -p $(VULN_DB_DIR)
+	@trivy --cache-dir $(VULN_DB_DIR) image --download-db-only
+	@if command -v osv-scanner >/dev/null 2>&1; then \
+		echo "[sync-vuln-db] osv-scanner detected (uses online OSV API or local DB mirror if configured)."; \
+	else \
+		echo "[sync-vuln-db] INFO: osv-scanner not installed (optional)."; \
+	fi
+
 build: deps sync ## Sync deps, download datasets, build graph JSONL, and syntax-check scripts
 	@$(VENV_PY) -m py_compile build_graph.py ingest_graph_rag.py cra_graphrag_mcp.py
+	@if compgen -G "security_suite/*.py" >/dev/null; then $(VENV_PY) -m py_compile security_suite/*.py; fi
 	@$(VENV_PY) build_graph.py $(ARGS)
 	@echo "[build] Done. Output ready in graph-output/"
+
+test: ## Run unit tests (excluding integration tests)
+	@$(VENV_PY) -m pytest tests/ -m "not integration" -q
 
 ingest: ## Push graph-output JSONL into FalkorDB and Qdrant (override with ARGS="--reset")
 	@test -f graph-output/nodes.jsonl || { echo "ERROR: graph-output/nodes.jsonl missing. Run 'make build' first."; exit 1; }
@@ -52,10 +67,14 @@ doctor: ## Check environment, dependencies, services, datasets, and MCP readines
 	check_cmd python3; \
 	check_path "$(VENV_PY)"; \
 	if [ -x "$(VENV_PY)" ]; then \
-		for mod in falkordb qdrant_client fastmcp sentence_transformers torch; do \
+		for mod in falkordb qdrant_client fastmcp sentence_transformers torch yaml pytest jsonschema; do \
 			$(VENV_PY) -c "import $$mod" >/dev/null 2>&1 && echo "  [OK]   pkg: $$mod" || { echo "  [MISS] pkg: $$mod"; missing=1; }; \
 		done; \
 	fi; \
+	for opt_cmd in trivy osv-scanner; do \
+		command -v "$$opt_cmd" >/dev/null 2>&1 && echo "  [OK]   opt cmd: $$opt_cmd" || echo "  [WARN] opt cmd missing: $$opt_cmd (run 'make sync-vuln-db' after installing)"; \
+	done; \
+	[ -d "$(VULN_DB_DIR)" ] && echo "  [OK]   opt path: $(VULN_DB_DIR)" || echo "  [WARN] opt path missing: $(VULN_DB_DIR) (run 'make sync-vuln-db')"; \
 	check_path "cra-datasets/ciso-assistant-frameworks/backend/library/libraries/cra-regulation-annexes.yaml"; \
 	check_path "cra-datasets/ciso-assistant-frameworks/backend/library/libraries/iec-62443-4-2-2019.yaml"; \
 	check_path "cra-datasets/owasp/ASVS/5.0/docs_en/OWASP_Application_Security_Verification_Standard_5.0.0_en.flat.json"; \

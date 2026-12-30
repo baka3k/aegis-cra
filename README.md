@@ -61,8 +61,10 @@ cve-test/
 ```bash
 make doctor                  # Check deps, datasets, model cache, FalkorDB, Qdrant, MCP
 make sync                    # Download / refresh all datasets into cra-datasets/
+make sync-vuln-db            # Download offline Trivy DB into .cache/vuln-db
 make build                   # Sync deps + download data + compile-check + build graph-output/
-make ingest ARGS="--reset"   # Push graph-output/ into FalkorDB & Qdrant
+make ingest ARGS="--reset"   # Push graph-output/ into FalkorDB & Qdrant (skips CVE embeds by default)
+make test                    # Run unit test suite (excluding integration tests)
 make start                   # Start MCP server (streamable-http on http://127.0.0.1:8795/mcp)
 make status                  # Show MCP, FalkorDB, and Qdrant status + recent logs
 make stop                    # Stop MCP server
@@ -72,8 +74,10 @@ make stop                    # Stop MCP server
 
 ```bash
 uv venv .venv
-uv pip install --python .venv/bin/python falkordb qdrant-client fastmcp sentence-transformers torch
+uv pip install --python .venv/bin/python falkordb qdrant-client fastmcp sentence-transformers torch pyyaml pytest jsonschema
 ```
+
+Offline PURL/CPE/semver matching uses **Trivy** (`.cache/vuln-db`) and optionally **OSV-Scanner** alongside FalkorDB. Run `make sync-vuln-db` to refresh the offline Trivy DB.
 
 ### 2. Build Graph JSONL
 
@@ -93,11 +97,11 @@ python3 build_graph.py --full-cve-all
 Make sure FalkorDB (`127.0.0.1:6379`) and Qdrant (`127.0.0.1:6333`) are running, with `BAAI/bge-m3` cached locally.
 
 ```bash
-# Full reset & ingest (FalkorDB + Qdrant)
+# Default: skip CVE embeddings in Qdrant for faster rebuilds (use --embed-cves to embed CVEs)
 .venv/bin/python ingest_graph_rag.py --reset
 
-# Faster rebuild skipping CVE embeddings in Qdrant
-.venv/bin/python ingest_graph_rag.py --reset --skip-cve-embed
+# Include CVE embeddings in Qdrant
+.venv/bin/python ingest_graph_rag.py --reset --embed-cves
 
 # Target only one store
 .venv/bin/python ingest_graph_rag.py --skip-qdrant

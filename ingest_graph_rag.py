@@ -17,17 +17,19 @@ Usage:
 
 import argparse
 import collections
+import datetime as dt
 import json
 import os
 import sys
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 GRAPH_DIR = Path(__file__).resolve().parent / "graph-output"
 NODES_PATH = GRAPH_DIR / "nodes.jsonl"
 EDGES_PATH = GRAPH_DIR / "edges.jsonl"
+STATS_PATH = GRAPH_DIR / "stats.json"
 
 DEFAULT_FALKOR_HOST = os.getenv("FALKORDB_HOST", "127.0.0.1")
 DEFAULT_FALKOR_PORT = int(os.getenv("FALKORDB_PORT", "6379"))
@@ -271,6 +273,48 @@ def ingest_qdrant(
     print(f"[Qdrant] Verified collection '{collection}': {info.points_count} points")
 
 
+def load_stats(path: Path) -> Dict[str, Any]:
+    """Load stats.json if present, tolerating legacy files missing new metadata fields."""
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def build_dataset_meta(stats: Dict[str, Any], ingest_status: str, now_iso: Optional[str] = None) -> Dict[str, Any]:
+    ts = now_iso or dt.datetime.now(dt.timezone.utc).isoformat()
+    src_vers = stats.get("source_versions")
+    return {
+        "id": "current",
+        "dataset_timestamp": stats.get("dataset_timestamp"),
+        "last_ingested_at": ts if ingest_status == "complete" else None,
+        "frameworks_updated_at": ts if ingest_status == "complete" else None,
+        "ingest_status": ingest_status,
+        "cve_mode": stats.get("cve_mode"),
+        "cwe_fallback_used": bool(stats.get("cwe_fallback_used", False)),
+        "source_versions": json.dumps(src_vers, ensure_ascii=False) if isinstance(src_vers, dict) else None,
+    }
+
+
+def upsert_dataset_meta(host: str, port: int, graph_name: str, meta: Dict[str, Any]) -> None:
+    from falkordb import FalkorDB
+
+    db = FalkorDB(host=host, port=port)
+    g = db.select_graph(graph_name)
+    props = {k: v for k, v in meta.items() if v is not None}
+    g.query("MERGE (m:DatasetMeta {id: $id}) SET m += $props", {"id": props["id"], "props": props})
+
+
+def resolve_skip_cve_embed(embed_cves: bool, skip_cve_embed_alias: bool) -> bool:
+    """Default is skip CVE embeddings (True) unless --embed-cves is explicitly passed."""
+    if embed_cves:
+        return False
+    return True
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Ingest CRA GraphRAG into FalkorDB & Qdrant")
     parser.add_argument("--falkor-host", default=DEFAULT_FALKOR_HOST)
@@ -282,17 +326,33 @@ def main() -> None:
     parser.add_argument("--reset", action="store_true", help="Drop & recreate target graph/collection")
     parser.add_argument("--skip-falkordb", action="store_true")
     parser.add_argument("--skip-qdrant", action="store_true")
-    parser.add_argument("--skip-cve-embed", action="store_true", help="Skip embedding CVE nodes in Qdrant for faster runs")
+    parser.add_argument("--embed-cves", action="store_true", help="Opt in to embedding CVE nodes in Qdrant (default: skipped)")
+    parser.add_argument("--skip-cve-embed", action="store_true", help="Deprecated no-op alias (skipping CVE embeddings is now the default)")
     args = parser.parse_args()
 
+    skip_cve_embed = resolve_skip_cve_embed(args.embed_cves, args.skip_cve_embed)
+    stats = load_stats(STATS_PATH)
     nodes = load_jsonl(NODES_PATH)
     edges = load_jsonl(EDGES_PATH)
-    print(f"Loaded {len(nodes)} nodes and {len(edges)} edges from {GRAPH_DIR}")
+    print(f"Loaded {len(nodes)} nodes and {len(edges)} edges from {GRAPH_DIR} (skip_cve_embed={skip_cve_embed})")
 
     if not args.skip_falkordb:
         ingest_falkordb(nodes, edges, args.falkor_host, args.falkor_port, args.graph, reset=args.reset)
+        upsert_dataset_meta(
+            args.falkor_host,
+            args.falkor_port,
+            args.graph,
+            build_dataset_meta(stats, ingest_status="in_progress"),
+        )
     if not args.skip_qdrant:
-        ingest_qdrant(nodes, args.qdrant_url, args.collection, args.model, reset=args.reset, skip_cve_embed=args.skip_cve_embed)
+        ingest_qdrant(nodes, args.qdrant_url, args.collection, args.model, reset=args.reset, skip_cve_embed=skip_cve_embed)
+    if not args.skip_falkordb:
+        upsert_dataset_meta(
+            args.falkor_host,
+            args.falkor_port,
+            args.graph,
+            build_dataset_meta(stats, ingest_status="complete"),
+        )
 
 
 if __name__ == "__main__":

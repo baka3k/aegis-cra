@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://local.cra-security-suite/schemas/roe_manifest.schema.json",
+  "title": "Rules of Engagement (ROE) Manifest",
+  "description": "Schema for signed ROE manifests enforced deterministically by roe_guard.py. Note: allowed_signers_path and signature_namespace are intentionally omitted here and MUST be supplied as trusted CLI arguments.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "env",
+    "approver",
+    "target_allowlist",
+    "excluded_paths",
+    "allowed_http_methods",
+    "max_rps",
+    "blocked_payload_classes",
+    "expiry_timestamp",
+    "signature_path"
+  ],
+  "properties": {
+    "env": {
+      "type": "string",
+      "enum": ["staging", "production"]
+    },
+    "approver": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Identity matching an entry in the trusted OpenSSH allowed_signers file"
+    },
+    "ticket_id": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target_allowlist": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:[0-9]{1,5})?$",
+        "description": "Exact hostname or IP (optional :port). Wildcards (*) and bare schemes are forbidden."
+      }
+    },
+    "excluded_paths": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "allowed_http_methods": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"]
+      }
+    },
+    "max_rps": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "maximum": 100
+    },
+    "blocked_payload_classes": {
+      "type": "array",
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "time_based_sleep",
+          "state_changing_write",
+          "brute_force",
+          "file_upload",
+          "oob_ssrf",
+          "dos_fuzz"
+        ]
+      }
+    },
+    "expiry_timestamp": {
+      "type": "string",
+      "minLength": 10,
+      "description": "ISO-8601 UTC timestamp after which ROE expires"
+    },
+    "signature_path": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Path to OpenSSH detached signature file verified via ssh-keygen -Y verify"
+    },
+    "notes": {
+      "type": "string"
+    }
+  },
+  "if": {
+    "properties": {
+      "env": { "const": "production" }
+    },
+    "required": ["env"]
+  },
+  "then": {
+    "properties": {
+      "allowed_http_methods": {
+        "items": {
+          "enum": ["GET", "HEAD", "OPTIONS"]
+        }
+      },
+      "blocked_payload_classes": {
+        "allOf": [
+          { "contains": { "const": "time_based_sleep" } },
+          { "contains": { "const": "state_changing_write" } },
+          { "contains": { "const": "brute_force" } },
+          { "contains": { "const": "file_upload" } },
+          { "contains": { "const": "oob_ssrf" } },
+          { "contains": { "const": "dos_fuzz" } }
+        ]
+      },
+      "max_rps": {
+        "maximum": 10
+      }
+    }
+  }
+}

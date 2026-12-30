@@ -42,6 +42,23 @@ curl -fSL -o "$DATA_DIR/hardware/cwe/1194.csv.zip" "https://cwe.mitre.org/data/c
 unzip -oq "$DATA_DIR/hardware/cwe/1194.csv.zip" -d "$DATA_DIR/hardware/cwe"
 curl -fSL -o "$DATA_DIR/hardware/cwe/1194.xml.zip" "https://cwe.mitre.org/data/xml/views/1194.xml.zip"
 unzip -oq "$DATA_DIR/hardware/cwe/1194.xml.zip" -d "$DATA_DIR/hardware/cwe"
+# Atomic download & validation for full MITRE CWE catalog (cwec_latest.xml)
+CWEC_ZIP="$DATA_DIR/hardware/cwe/cwec_latest.xml.zip"
+CWEC_ZIP_TMP="$CWEC_ZIP.tmp"
+CWEC_XML="$DATA_DIR/hardware/cwe/cwec_latest.xml"
+CWEC_XML_TMP="$CWEC_XML.tmp"
+echo "[sync] Downloading cwec_latest.xml.zip..."
+curl --fail --location --max-time 120 -sS -o "$CWEC_ZIP_TMP" "https://cwe.mitre.org/data/xml/cwec_latest.xml.zip"
+unzip -tq "$CWEC_ZIP_TMP"
+CWEC_MEMBER="$(unzip -Z1 "$CWEC_ZIP_TMP" | grep -E '\.xml$' | head -n 1)"
+if [ -z "$CWEC_MEMBER" ]; then
+  rm -f "$CWEC_ZIP_TMP"
+  echo "[sync] ERROR: cwec_latest.xml.zip contains no XML file" >&2
+  exit 1
+fi
+unzip -p "$CWEC_ZIP_TMP" "$CWEC_MEMBER" > "$CWEC_XML_TMP"
+mv -f "$CWEC_ZIP_TMP" "$CWEC_ZIP"
+mv -f "$CWEC_XML_TMP" "$CWEC_XML"
 sync_repo "https://github.com/scriptingxss/owasp-fstm.git" "$DATA_DIR/hardware/owasp-fstm"
 sync_repo "https://github.com/OWASP/owasp-istg.git" "$DATA_DIR/hardware/owasp-istg"
 
