@@ -1,0 +1,570 @@
+{
+  "schemaVersion": "1.1",
+  "kind": "plan",
+  "inputsHash": "a0cc3c6e9065995f",
+  "roadmap": {
+    "slug": "261230-security-agent-suite",
+    "kind": "plan",
+    "title": "Security Agent Suite Implementation Plan",
+    "status": "pending"
+  },
+  "coverage": {
+    "total": 9,
+    "inScope": 9,
+    "covered": 9,
+    "uncovered": [],
+    "deferred": 0,
+    "outOfScope": 0,
+    "coveragePct": 100,
+    "implCovered": 8,
+    "testCovered": 9,
+    "untestedInScope": [],
+    "testCoveragePct": 100
+  },
+  "nodes": [
+    {
+      "id": "P01",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Fix MCP query defects",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-01-mcp-fixes.md",
+      "expansion": null,
+      "depends_on": [
+        "P02",
+        "P03"
+      ],
+      "writes": [
+        "cra_graphrag_mcp.py",
+        "tests/test_graphrag_mcp.py"
+      ],
+      "reads": [
+        "ingest_graph_rag.py"
+      ],
+      "locks": [],
+      "contracts_out": [
+        "api:graph_stats_meta"
+      ],
+      "contracts_in": [
+        "schema:dataset_meta"
+      ],
+      "contract_files": [],
+      "covers": [
+        "REQ-01"
+      ],
+      "acceptance_criteria": [
+        "Given a product linked to a child CWE of CWE-1194, when assess_product() is called, then IEC 62443 and CRA requirements bridged to CWE-1194 are returned.",
+        "Given a CRA sub-requirement or ASVS framework ID, when trace_compliance() is called, then paths traverse CHILD_OF and HAS_CHAPTER edges.",
+        "Given Qdrant has zero CVE vectors (--skip-cve-embed), when search_cves(query='openssl') is called, then it falls back to FalkorDB keyword matching instead of returning 0.",
+        "When execute_cypher() runs a read query containing literal 'set' or 'delete', then the server shall execute it via FalkorDB ro_query with an effective LIMIT.",
+        "When graph_stats() is called, then the server shall return dataset_timestamp, last_ingested_at, cve_mode, and source_versions from :DatasetMeta."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 2
+    },
+    {
+      "id": "P02",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Upgrade graph builder ingest",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-02-graph-ingest.md",
+      "expansion": null,
+      "depends_on": [
+        "P03"
+      ],
+      "writes": [
+        "build_graph.py",
+        "ingest_graph_rag.py",
+        "tests/test_build_graph.py"
+      ],
+      "reads": [
+        "scripts/sync_datasets.sh"
+      ],
+      "locks": [],
+      "contracts_out": [
+        "schema:dataset_meta"
+      ],
+      "contracts_in": [],
+      "contract_files": [],
+      "covers": [
+        "REQ-02"
+      ],
+      "acceptance_criteria": [
+        "Given any dated CVE zip in cra-datasets/cve/, when build_graph.py runs without hardcoded dates, then it selects the latest archive via ISO-prefix sort and fails fast if none match.",
+        "Given a CVE record with CVSS/CWE/KEV in containers.adp, when build_graph.py parses the record, then it merges those fields without dropping cna values.",
+        "Given CheatSheetSeries/cheatsheets/, owasp-fstm/, owasp-istg/, and cwec_latest.xml exist, when build_graph.py runs, then it emits structured nodes with stable IDs and preserves in_hw_view for CWE-1194 members.",
+        "When ingest_graph_rag.py runs with no flags, then the ingestor shall skip CVE embeddings by default, honor --embed-cves to opt in, keep --skip-cve-embed as an alias, and write :DatasetMeta from stats.json."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 1
+    },
+    {
+      "id": "P03",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Update dataset sync Makefile",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-03-sync-makefile.md",
+      "expansion": null,
+      "depends_on": [],
+      "writes": [
+        "scripts/sync_datasets.sh",
+        "Makefile",
+        "README.md"
+      ],
+      "reads": [],
+      "locks": [
+        "pkg:deps"
+      ],
+      "contracts_out": [],
+      "contracts_in": [],
+      "contract_files": [],
+      "covers": [
+        "REQ-02",
+        "REQ-08"
+      ],
+      "acceptance_criteria": [
+        "When scripts/sync_datasets.sh runs, then the script shall download and extract cwec_latest.xml into cra-datasets/hardware/cwe/ alongside 1194.xml.",
+        "When make deps runs, then .venv shall contain pyyaml, pytest, and jsonschema in addition to existing dependencies.",
+        "When make help is inspected, then Makefile shall expose .PHONY targets sync-vuln-db and test, guard security_suite/*.py in py_compile, and check new tools/DB in doctor.",
+        "When README.md is read, then it shall document the default --skip-cve-embed behavior and Trivy/OSV-Scanner offline DB."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 0
+    },
+    {
+      "id": "P04",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Define SARIF ROE schemas",
+      "type": "contract",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-04-contracts.md",
+      "expansion": null,
+      "depends_on": [],
+      "writes": [
+        "schemas/cra_security_sarif.schema.json",
+        "schemas/roe_manifest.schema.json",
+        "security_suite/__init__.py"
+      ],
+      "reads": [],
+      "locks": [],
+      "contracts_out": [
+        "schema:cra_security_sarif",
+        "schema:roe_manifest"
+      ],
+      "contracts_in": [],
+      "contract_files": [],
+      "covers": [
+        "REQ-03"
+      ],
+      "acceptance_criteria": [
+        "Given a SARIF extension object from SAST (no roe_ref/purl/cve_ids), when validated against cra_security_sarif.schema.json, then it passes.",
+        "Given a Pentest production finding missing roe_ref, when validated against cra_security_sarif.schema.json, then validation fails.",
+        "Given a ROE manifest for production with allowed_http_methods containing POST or missing signature_path, when validated against roe_manifest.schema.json, then validation fails."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 0
+    },
+    {
+      "id": "P05",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Build SARIF-first normalizer",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-05-normalizer.md",
+      "expansion": null,
+      "depends_on": [
+        "P01",
+        "P04"
+      ],
+      "writes": [
+        "security_suite/normalizer.py",
+        "tests/test_normalizer.py"
+      ],
+      "reads": [
+        "schemas/cra_security_sarif.schema.json",
+        "cra_graphrag_mcp.py",
+        "security_suite/__init__.py"
+      ],
+      "locks": [],
+      "contracts_out": [
+        "cli:security_suite.normalizer"
+      ],
+      "contracts_in": [
+        "schema:cra_security_sarif",
+        "api:graph_stats_meta"
+      ],
+      "contract_files": [],
+      "covers": [
+        "REQ-04"
+      ],
+      "acceptance_criteria": [
+        "Given two SARIF findings from different tools for the same normalized target, location, and CWE, when normalizer.py runs, then it merges them under one finding_key with both tools listed in detected_by.",
+        "Given a Trivy/OSV CVE missing from FalkorDB but carrying a CWE, when normalizer.py enriches it, then it applies cwe_fallback mapping; when both miss, it sets mapping_source='unmapped_cve' and status='manual_review'.",
+        "Given vuln_db_updated_at is older than 48h or MCP is offline, when normalizer.py runs, then it sets vuln_db_stale=true (or mcp_offline=true) and exits 0 unless --fail-on-stale is passed.",
+        "Given a SARIF snippet containing a secret pattern, when normalizer.py writes output JSON, then secret values are replaced with <REDACTED>."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 3
+    },
+    {
+      "id": "P06",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Build ROE loopback proxy",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-06-roe-guard.md",
+      "expansion": null,
+      "depends_on": [
+        "P03",
+        "P04"
+      ],
+      "writes": [
+        "security_suite/roe_guard.py",
+        "tests/test_roe_guard.py"
+      ],
+      "reads": [
+        "schemas/roe_manifest.schema.json",
+        "schemas/cra_security_sarif.schema.json",
+        "security_suite/__init__.py"
+      ],
+      "locks": [],
+      "contracts_out": [
+        "cli:security_suite.roe_guard"
+      ],
+      "contracts_in": [
+        "schema:roe_manifest",
+        "schema:cra_security_sarif"
+      ],
+      "contract_files": [],
+      "covers": [
+        "REQ-05"
+      ],
+      "acceptance_criteria": [
+        "Given an expired ROE manifest or invalid OpenSSH signature against allowed_signers, when roe_guard.py verifies the manifest, then it refuses to start and exits non-zero.",
+        "Given a production ROE manifest, when an HTTP request targets an out-of-scope host, redirect outside allowlist, excluded_path, metadata IP 169.254.169.254, disallowed method, or blocked_payload_classes pattern, then the proxy returns 403, writes a SHA-256 JSONL audit entry, and appends blocked_pending_replay to staging_replay.sarif.",
+        "When ROE_KILL_SWITCH=1 or the kill-switch file exists, then the proxy shall reject requests with 503.",
+        "When non-HTTP tool nmap is checked in production mode, then roe_guard.py shall refuse execution."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 1
+    },
+    {
+      "id": "P07",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Author three role skills",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-07-role-skills.md",
+      "expansion": null,
+      "depends_on": [
+        "P05",
+        "P06"
+      ],
+      "writes": [
+        "skills/code-security-agent/SKILL.md",
+        "skills/pentest-agent/SKILL.md",
+        "skills/cra-compliance-agent/SKILL.md"
+      ],
+      "reads": [
+        "security_suite/normalizer.py",
+        "security_suite/roe_guard.py",
+        "schemas/cra_security_sarif.schema.json"
+      ],
+      "locks": [],
+      "contracts_out": [
+        "skill:code-security-agent",
+        "skill:pentest-agent",
+        "skill:cra-compliance-agent"
+      ],
+      "contracts_in": [
+        "cli:security_suite.normalizer",
+        "cli:security_suite.roe_guard"
+      ],
+      "contract_files": [],
+      "covers": [
+        "REQ-06"
+      ],
+      "acceptance_criteria": [
+        "When any role SKILL.md is inspected, then it shall define a minimal tool allowlist, forbid arbitrary LLM-constructed shell commands, and reference the shared surface playbooks.",
+        "When pentest-agent/SKILL.md is inspected, then it shall mandate roe_guard.py verify, loopback proxy, and human approval before production active verification.",
+        "When cra-compliance-agent/SKILL.md is inspected, then it shall mandate fail-closed behavior (no auto-Pass when KB is offline/stale or on procedural/legal CRA clauses) and separate MAPS_TO from BRIDGES_TO."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 4
+    },
+    {
+      "id": "P08",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Author surface playbooks benchmarks",
+      "type": "feature",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-08-playbooks-bench.md",
+      "expansion": null,
+      "depends_on": [
+        "P07"
+      ],
+      "writes": [
+        "skills/shared/surfaces/web-api.md",
+        "skills/shared/surfaces/mobile.md",
+        "skills/shared/surfaces/firmware-iot.md",
+        "tests/benchmarks/README.md"
+      ],
+      "reads": [
+        "skills/code-security-agent/SKILL.md",
+        "skills/pentest-agent/SKILL.md",
+        "skills/cra-compliance-agent/SKILL.md"
+      ],
+      "locks": [],
+      "contracts_out": [],
+      "contracts_in": [
+        "skill:code-security-agent",
+        "skill:pentest-agent",
+        "skill:cra-compliance-agent"
+      ],
+      "contract_files": [],
+      "covers": [
+        "REQ-07"
+      ],
+      "acceptance_criteria": [
+        "When web-api.md is inspected, then it shall define the primary v1 vertical slice (Semgrep/Gitleaks/Trivy/OSV-Scanner plus nuclei/ZAP/ffuf via roe_guard proxy) with safe production flags.",
+        "When mobile.md is inspected, then it shall cover MobSF static/jadx/Semgrep/OSV-Scanner, external OWASP MASVS/MASTG links, and mark MobSF dynamic as optional/manual on a local emulator.",
+        "When firmware-iot.md is inspected, then it shall cover binwalk with timeout/size limit, Cppcheck, Semgrep C/C++, CWE-1194, OWASP FSTM, and OWASP ISTG guidance.",
+        "When tests/benchmarks/README.md is inspected, then it shall document pinned open-source benchmark targets, ground-truth metrics (recall >= 80%, FP <= 20%), and dry-run ROE verification wording."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 5
+    },
+    {
+      "id": "P09",
+      "parent": "ROOT",
+      "level": "leaf",
+      "title": "Run end-to-end smoke verification",
+      "type": "test",
+      "state": "ready",
+      "status": "pending",
+      "file": "phase-09-e2e-verify.md",
+      "expansion": null,
+      "depends_on": [
+        "P01",
+        "P03",
+        "P05",
+        "P06",
+        "P08"
+      ],
+      "writes": [
+        "tests/test_e2e_smoke.py"
+      ],
+      "reads": [
+        "Makefile",
+        "schemas/cra_security_sarif.schema.json",
+        "schemas/roe_manifest.schema.json",
+        "cra_graphrag_mcp.py",
+        "security_suite/normalizer.py",
+        "security_suite/roe_guard.py",
+        "skills/code-security-agent/SKILL.md",
+        "skills/pentest-agent/SKILL.md",
+        "skills/cra-compliance-agent/SKILL.md",
+        "skills/shared/surfaces/web-api.md",
+        "tests/benchmarks/README.md"
+      ],
+      "locks": [],
+      "contracts_out": [],
+      "contracts_in": [
+        "cli:security_suite.normalizer",
+        "cli:security_suite.roe_guard",
+        "api:graph_stats_meta"
+      ],
+      "contract_files": [],
+      "covers": [
+        "REQ-09"
+      ],
+      "acceptance_criteria": [
+        "Given sample SARIF inputs from two tools, when test_e2e_smoke.py executes normalizer.py with a stub MCP Streamable HTTP server, then output validates against cra_security_sarif.schema.json with cross-tool dedup and 3-tier fallback.",
+        "Given a temporary OpenSSH keypair and production ROE manifest, when test_e2e_smoke.py runs roe_guard.py proxy in loopback mode, then disallowed requests return 403 and emit redacted JSONL audit entries plus staging_replay.sarif.",
+        "When test_e2e_smoke.py checks api:graph_stats_meta shape parity and required skill/playbook markers, then all assertions shall pass.",
+        "When make test runs across all unit and smoke tests, then pytest shall exit 0."
+      ],
+      "open_questions": [],
+      "declaredWave": null,
+      "wave": 6
+    }
+  ],
+  "edges": [
+    {
+      "from": "P02",
+      "to": "P01",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P03",
+      "to": "P01",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P03",
+      "to": "P02",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P01",
+      "to": "P05",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P04",
+      "to": "P05",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P03",
+      "to": "P06",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P04",
+      "to": "P06",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P05",
+      "to": "P07",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P06",
+      "to": "P07",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P07",
+      "to": "P08",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P01",
+      "to": "P09",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P03",
+      "to": "P09",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P05",
+      "to": "P09",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P06",
+      "to": "P09",
+      "kind": "depends_on"
+    },
+    {
+      "from": "P08",
+      "to": "P09",
+      "kind": "depends_on"
+    }
+  ],
+  "cycles": [],
+  "conflicts": [],
+  "waves": [
+    {
+      "wave": 0,
+      "tasks": [
+        "P04",
+        "P03"
+      ],
+      "writesCount": 6
+    },
+    {
+      "wave": 1,
+      "tasks": [
+        "P02",
+        "P06"
+      ],
+      "writesCount": 5
+    },
+    {
+      "wave": 2,
+      "tasks": [
+        "P01"
+      ],
+      "writesCount": 2
+    },
+    {
+      "wave": 3,
+      "tasks": [
+        "P05"
+      ],
+      "writesCount": 2
+    },
+    {
+      "wave": 4,
+      "tasks": [
+        "P07"
+      ],
+      "writesCount": 3
+    },
+    {
+      "wave": 5,
+      "tasks": [
+        "P08"
+      ],
+      "writesCount": 4
+    },
+    {
+      "wave": 6,
+      "tasks": [
+        "P09"
+      ],
+      "writesCount": 1
+    }
+  ],
+  "criticalPath": {
+    "length": 7,
+    "nodes": [
+      "P03",
+      "P02",
+      "P01",
+      "P05",
+      "P07",
+      "P08",
+      "P09"
+    ]
+  },
+  "diagnostics": [
+    {
+      "severity": "warning",
+      "code": "CONTRACT_UNREGISTERED",
+      "node": "*",
+      "message": "3 exported contract(s) have no registry or contract_files entry: api:graph_stats_meta, schema:cra_security_sarif, schema:roe_manifest."
+    }
+  ]
+}
