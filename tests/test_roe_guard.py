@@ -222,3 +222,27 @@ def test_check_cmd_blocks_nmap_and_bypass_flags_in_production(monkeypatch: pytes
     monkeypatch.setenv("NO_PROXY", "*")
     ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["-u", "https://app.example.com"])
     assert ok is False
+
+
+@pytest.mark.parametrize("surface", ["cloud-iac", "cicd-supply-chain", "network-ot", "binary-dynamic"])
+def test_new_surfaces_preserve_production_blocks(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, surface: str
+) -> None:
+    manifest = _base_prod_manifest()
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    monkeypatch.delenv("no_proxy", raising=False)
+
+    replay_out = tmp_path / f"{surface}_replay.sarif"
+    store = roe_guard.AuditAndReplayStore(tmp_path / f"{surface}_audit.jsonl", replay_out, "roe.yaml#1", "production", surface)
+    store.append_replay("disallowed_non_http_probe", "GET", "http://app.example.com/probe")
+    sarif = json.loads(replay_out.read_text(encoding="utf-8"))
+    ext = sarif["runs"][0]["results"][0]["properties"]["cra_security"]
+    assert ext["surface"] == surface
+    schema = json.loads(roe_guard.SARIF_SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(ext)
+
+    ok, msg = roe_guard.check_cmd(manifest, "nmap", ["-sV", "app.example.com"])
+    assert ok is False and "nmap" in msg
+
+    ok, _ = roe_guard.check_cmd(manifest, "nuclei", ["-tags", "network,mqtt"])
+    assert ok is False

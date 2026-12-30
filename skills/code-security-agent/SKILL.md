@@ -9,7 +9,7 @@ Role skill for developer-side static analysis, secret detection, and software co
 
 ## Minimal Tool Allowlist
 - Read repository source files and manifests (read-only).
-- Run allowlisted static/SCA scanners emitting `SARIF 2.1.0` (`semgrep`, `gitleaks`, `trivy`, `osv-scanner`, `codeql`, `cppcheck`).
+- Run allowlisted static/SCA scanners emitting `SARIF 2.1.0` (`semgrep`, `gitleaks`, `trivy`, `osv-scanner`, `codeql`, `cppcheck`, `checkov`, `kubescape`, `zizmor`, `actionlint`) and read-only provenance verification (`cosign verify` / `cosign verify-attestation`).
 - Run `.venv/bin/python -m security_suite.normalizer` to redact secrets, deduplicate findings, and enrich with `cra_security_graphrag`.
 - Query `cra_security_graphrag` MCP server (read-only tools: `graph_stats`, `semantic_search`, `get_entity`, `trace_compliance`, `assess_product`, `search_cves`, `execute_cypher`).
 
@@ -24,6 +24,9 @@ Role skill for developer-side static analysis, secret detection, and software co
    - `skills/shared/surfaces/web-api.md`
    - `skills/shared/surfaces/mobile.md`
    - `skills/shared/surfaces/firmware-iot.md`
+   - `skills/shared/surfaces/cloud-iac.md`
+   - `skills/shared/surfaces/cicd-supply-chain.md`
+   - `skills/shared/surfaces/binary-dynamic.md` (static/local binary analysis only)
 2. Run the appropriate static/SCA scanners with `SARIF 2.1.0` output.
 3. Enrich and deduplicate via:
    ```bash

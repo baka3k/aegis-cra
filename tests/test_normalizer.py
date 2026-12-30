@@ -142,3 +142,36 @@ def test_schema_rejects_prod_pentest_without_roe_ref(tmp_path: Path) -> None:
     d = _sarif_doc("nuclei", "http-test", "app.example.com", 1, "finding")
     with pytest.raises(ValueError, match="Schema validation failed"):
         normalizer.enrich_sarif([d], "production", "web-api", "pentest", vuln_db, mcp, roe_ref=None)
+
+
+@pytest.mark.parametrize(
+    "surface",
+    [
+        "web-api",
+        "mobile",
+        "firmware-iot",
+        "cloud-iac",
+        "cicd-supply-chain",
+        "network-ot",
+        "binary-dynamic",
+    ],
+)
+def test_enrich_sarif_all_surfaces_valid_schema(tmp_path: Path, surface: str) -> None:
+    vuln_db = _write_fresh_vuln_db(tmp_path, age_hours=1)
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    mcp = FakeMCP(stats={"ingest_status": "complete", "frameworks_updated_at": now_iso})
+    d = _sarif_doc("trivy", "rule-1", "infra/main.tf", 10, "CWE-20")
+    out, _ = normalizer.enrich_sarif([d], "local", surface, "code_security", vuln_db, mcp)
+    ext = out["runs"][0]["results"][0]["properties"]["cra_security"]
+    assert ext["surface"] == surface
+    schema = json.loads(normalizer.SARIF_SCHEMA_PATH.read_text(encoding="utf-8"))
+    Draft202012Validator(schema).validate(ext)
+
+
+def test_schema_rejects_unknown_surface(tmp_path: Path) -> None:
+    vuln_db = _write_fresh_vuln_db(tmp_path, age_hours=1)
+    now_iso = dt.datetime.now(dt.timezone.utc).isoformat()
+    mcp = FakeMCP(stats={"ingest_status": "complete", "frameworks_updated_at": now_iso})
+    d = _sarif_doc("trivy", "rule-1", "infra/main.tf", 10, "CWE-20")
+    with pytest.raises(ValueError, match="Schema validation failed"):
+        normalizer.enrich_sarif([d], "local", "unknown-surface", "code_security", vuln_db, mcp)

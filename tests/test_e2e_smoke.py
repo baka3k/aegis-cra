@@ -211,13 +211,25 @@ def test_e2e_skill_playbook_and_meta_contract() -> None:
         "skills/code-security-agent/SKILL.md",
         "skills/pentest-agent/SKILL.md",
         "skills/cra-compliance-agent/SKILL.md",
+        "skills/cra-compliance-agent/evidence-checklist.md",
         "skills/shared/surfaces/web-api.md",
         "skills/shared/surfaces/mobile.md",
         "skills/shared/surfaces/firmware-iot.md",
+        "skills/shared/surfaces/cloud-iac.md",
+        "skills/shared/surfaces/cicd-supply-chain.md",
+        "skills/shared/surfaces/network-ot.md",
+        "skills/shared/surfaces/binary-dynamic.md",
         "tests/benchmarks/README.md",
     ):
         p = ROOT / rel
         assert p.exists() and p.stat().st_size > 100, f"Missing or empty: {rel}"
+
+    for restricted in ("skills/shared/surfaces/network-ot.md", "skills/shared/surfaces/binary-dynamic.md"):
+        text = (ROOT / restricted).read_text(encoding="utf-8").lower()
+        assert "staging" in text and "isolated lab" in text, f"Missing lab/staging restriction in {restricted}"
+
+    checklist_text = (ROOT / "skills/cra-compliance-agent/evidence-checklist.md").read_text(encoding="utf-8")
+    assert "Manual Review" in checklist_text
 
     # Verify graph_stats_meta keys exist in cra_graphrag_mcp source
     mcp_src = (ROOT / "cra_graphrag_mcp.py").read_text(encoding="utf-8")

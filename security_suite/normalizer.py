@@ -471,7 +471,19 @@ def main() -> None:
     parser.add_argument("--input", nargs="+", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--env", required=True, choices=["local", "staging", "production", "ci"])
-    parser.add_argument("--surface", required=True, choices=["web-api", "mobile", "firmware-iot"])
+    parser.add_argument(
+        "--surface",
+        required=True,
+        choices=[
+            "web-api",
+            "mobile",
+            "firmware-iot",
+            "cloud-iac",
+            "cicd-supply-chain",
+            "network-ot",
+            "binary-dynamic",
+        ],
+    )
     parser.add_argument("--surface-mode", required=True, choices=["code_security", "pentest", "compliance"])
     parser.add_argument("--mcp-url", default="http://127.0.0.1:8795/mcp")
     parser.add_argument("--vuln-db-dir", type=Path, default=Path(".cache/vuln-db"))

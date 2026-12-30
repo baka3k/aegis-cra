@@ -46,7 +46,15 @@
     },
     "surface": {
       "type": "string",
-      "enum": ["web-api", "mobile", "firmware-iot"]
+      "enum": [
+        "web-api",
+        "mobile",
+        "firmware-iot",
+        "cloud-iac",
+        "cicd-supply-chain",
+        "network-ot",
+        "binary-dynamic"
+      ]
     },
     "surface_mode": {
       "type": "string",

@@ -24,7 +24,7 @@ Role skill for building evidence-backed **EU Cyber Resilience Act (CRA – Regul
 - **Not legal certification:** State clearly that outputs support technical pre-assessment and do not replace legal counsel or EU Notified Body conformity assessment.
 
 ## Workflow
-1. Reference the relevant surface playbook under `skills/shared/surfaces/` (`web-api.md`, `mobile.md`, `firmware-iot.md`).
+1. Reference the relevant surface playbook under `skills/shared/surfaces/` (`web-api.md`, `mobile.md`, `firmware-iot.md`, `cloud-iac.md`, `cicd-supply-chain.md`) and load `skills/cra-compliance-agent/evidence-checklist.md` for procedural, legal, and physical/hardware CRA clauses (defaulting to `Manual Review` unless signed evidence is attached).
 2. Confirm freshness via `graph_stats()` (`ingest_status == "complete"`, `frameworks_updated_at`) and `.cache/vuln-db/db/metadata.json` (`UpdatedAt`).
 3. Match SBOM components with Trivy/OSV-Scanner offline DB and pass SARIF outputs through `security_suite/normalizer.py`.
 4. Produce the Annex I/IV traceability matrix with explicit `Pass` / `Fail` / `Manual Review` status, `MAPS_TO` vs `BRIDGES_TO` labels, and evidence citations.

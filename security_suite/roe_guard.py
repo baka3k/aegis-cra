@@ -768,7 +768,19 @@ def main() -> None:
             sp.add_argument("--audit-log", type=Path, default=Path(".run/roe_audit.jsonl"))
             sp.add_argument("--replay-out", type=Path, default=Path(".run/staging_replay.sarif"))
             sp.add_argument("--kill-file", type=Path, default=None)
-            sp.add_argument("--surface", default="web-api", choices=["web-api", "mobile", "firmware-iot"])
+            sp.add_argument(
+                "--surface",
+                default="web-api",
+                choices=[
+                    "web-api",
+                    "mobile",
+                    "firmware-iot",
+                    "cloud-iac",
+                    "cicd-supply-chain",
+                    "network-ot",
+                    "binary-dynamic",
+                ],
+            )
             sp.add_argument("--allow-private-upstream", action="store_true")
             sp.add_argument("--mitm-ca", type=Path, default=None)
             sp.add_argument("--mitm-key", type=Path, default=None)
