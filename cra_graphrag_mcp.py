@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
 """
-CRA Security GraphRAG MCP Server (stdio transport).
+CRA Security GraphRAG MCP Server (default: Streamable HTTP, optional stdio).
 
 Connects to:
   - FalkorDB graph:   cra_security_kg (127.0.0.1:6379)
   - Qdrant collection: cra_security_nodes (http://127.0.0.1:6333)
   - Local embedder:   BAAI/bge-m3 (lazy-loaded on first semantic_search call)
+
+Usage:
+  .venv/bin/python cra_graphrag_mcp.py                                  # Streamable HTTP on http://127.0.0.1:8795/mcp
+  .venv/bin/python cra_graphrag_mcp.py --host 0.0.0.0 --port 8795
+  .venv/bin/python cra_graphrag_mcp.py --transport stdio                # stdio mode
 
 Tools exposed:
   1. graph_stats
@@ -16,6 +21,7 @@ Tools exposed:
   6. execute_cypher (read-only)
 """
 
+import argparse
 import os
 import re
 from typing import Any, Dict, List, Optional
@@ -318,4 +324,27 @@ def execute_cypher(cypher: str, limit: int = 50) -> Dict[str, Any]:
 
 
 if __name__ == "__main__":
-    mcp.run()
+    parser = argparse.ArgumentParser(description="CRA Security GraphRAG MCP Server")
+    parser.add_argument(
+        "--transport",
+        choices=["streamable-http", "stdio"],
+        default=os.getenv("MCP_TRANSPORT", "streamable-http"),
+        help="MCP transport mode (default: streamable-http)",
+    )
+    parser.add_argument(
+        "--host",
+        default=os.getenv("MCP_HOST", "127.0.0.1"),
+        help="Bind host for streamable-http (default: 127.0.0.1)",
+    )
+    parser.add_argument(
+        "--port",
+        type=int,
+        default=int(os.getenv("MCP_PORT", "8795")),
+        help="Bind port for streamable-http (default: 8795)",
+    )
+    args = parser.parse_args()
+
+    if args.transport == "streamable-http":
+        mcp.run(transport="streamable-http", host=args.host, port=args.port)
+    else:
+        mcp.run(transport="stdio")

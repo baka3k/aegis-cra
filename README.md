@@ -23,7 +23,7 @@ flowchart LR
 cve-test/
 ├── build_graph.py           # Parses datasets -> graph-output/{nodes,edges}.jsonl + stats.json
 ├── ingest_graph_rag.py      # Loads JSONL into FalkorDB & embeds nodes into Qdrant (BAAI/bge-m3)
-├── cra_graphrag_mcp.py      # FastMCP stdio server exposing 6 GraphRAG query tools
+├── cra_graphrag_mcp.py      # FastMCP server (default: Streamable HTTP, optional stdio)
 ├── graph-output/            # Generated JSONL graph & stats.json
 ├── cra-datasets/            # Downloaded source datasets
 │   ├── ciso-assistant-frameworks/   # CRA, IEC 62443, ISO 27001:2022 YAMLs & mappings (sparse clone)
@@ -96,14 +96,36 @@ Environment overrides: `FALKORDB_HOST`, `FALKORDB_PORT`, `FALKORDB_GRAPH`, `QDRA
 
 ## MCP Server Configuration
 
-Add to your MCP client config (Antigravity, Cursor, Claude Desktop, etc.):
+### Streamable HTTP (default — shared across multiple agents, loads `BAAI/bge-m3` once)
+
+Start the server:
+
+```bash
+EMBED_DEVICE=mps .venv/bin/python cra_graphrag_mcp.py
+# Listens on http://127.0.0.1:8795/mcp
+# Overrides: --host 127.0.0.1 --port 8795 (or MCP_HOST, MCP_PORT, MCP_TRANSPORT)
+```
+
+Connect your MCP client:
+
+```json
+{
+  "mcpServers": {
+    "cra_security_graphrag": {
+      "url": "http://127.0.0.1:8795/mcp"
+    }
+  }
+}
+```
+
+### Optional `stdio` mode
 
 ```json
 {
   "mcpServers": {
     "cra_security_graphrag": {
       "command": "/Users/hieplq1.aip/test/cve-test/.venv/bin/python",
-      "args": ["/Users/hieplq1.aip/test/cve-test/cra_graphrag_mcp.py"],
+      "args": ["/Users/hieplq1.aip/test/cve-test/cra_graphrag_mcp.py", "--transport", "stdio"],
       "env": {
         "FALKORDB_HOST": "127.0.0.1",
         "FALKORDB_PORT": "6379",
