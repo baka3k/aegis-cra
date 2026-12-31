@@ -1,9 +1,13 @@
 ---
 name: security-scan-agent
-description: "Run one-command static, secret, and SCA security scans against a target file or repository via security_suite.scan (Trivy, Gitleaks, OSV-Scanner, Semgrep -> redacted/enriched SARIF 2.1.0 + report.md)."
+description: "[Group A: Scan Execution] One-command local static, secret, and SCA code scan via security_suite.scan (Trivy, Gitleaks, OSV-Scanner, Semgrep -> enriched.sarif + report.md)."
 ---
 
 # Security Scan Agent
+
+> **Group:** A — Scan Execution (Static / Secret / SCA)
+> **When to use:** You have a local file or repo path and want a fast, deterministic scan outputting `enriched.sarif` + `report.md`.
+> **When NOT to use:** For active HTTP/network pentesting use `pentest-scan-agent`. For extended IaC/CI/firmware scanners, deep triage, or patch proposals use `code-security-agent`. For EU CRA compliance matrices use `cra-compliance-agent`.
 
 Dedicated skill for running end-to-end local code/repository scans using `security_suite.scan` (`input = source path`, `output = enriched.sarif + report.md`).
 

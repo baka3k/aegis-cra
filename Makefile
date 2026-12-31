@@ -1,5 +1,5 @@
 SHELL := /bin/bash
-.PHONY: help deps sync sync-vuln-db build ingest test doctor services-up services-stop start stop restart status logs
+.PHONY: help deps sync sync-vuln-db check-scanners install-scanners build ingest test doctor services-up services-stop start stop restart status logs
 
 VENV_PY     := .venv/bin/python
 UV          := uv
@@ -43,6 +43,14 @@ sync-vuln-db: ## Download offline vulnerability DB for Trivy (and note OSV-Scann
 	else \
 		echo "[sync-vuln-db] INFO: osv-scanner not installed (optional)."; \
 	fi
+
+check-scanners: ## Audit installed static, extended, and pentest security scanners
+	@chmod +x scripts/install_scanners.sh
+	@./scripts/install_scanners.sh --check
+
+install-scanners: ## Install security scanners by group (override with GROUP=core|extended|pentest|all)
+	@chmod +x scripts/install_scanners.sh
+	@./scripts/install_scanners.sh --group $(or $(GROUP),core)
 
 build: deps sync ## Sync deps, download datasets, build graph JSONL, and syntax-check scripts
 	@$(VENV_PY) -m py_compile build_graph.py ingest_graph_rag.py cra_graphrag_mcp.py

@@ -295,13 +295,15 @@ RETURN m.ingest_status, m.frameworks_updated_at, m.cve_mode, m.cwe_fallback_used
 
 ## Supported Agent Skills & Surfaces
 
-All skills live under `skills/` and enforce strict tool allowlists, data-vs-instruction boundaries, and fail-closed defaults:
+All skills live under `skills/` and enforce strict tool allowlists, data-vs-instruction boundaries, and fail-closed defaults. *(Note: Knowledge Base DB updates are handled by `make sync`, `make build`, and `make ingest` — not by skills.)*
 
-| Skill | Path | Purpose |
-| :--- | :--- | :--- |
-| **`code-security-agent`** | `skills/code-security-agent/SKILL.md` | Developer-side SAST, secret scanning, IaC, CI/CD, and SCA triage using `SARIF 2.1.0`, `security_suite.normalizer`, and read-only `cra_security_graphrag`. |
-| **`pentest-agent`** | `skills/pentest-agent/SKILL.md` | ROE-enforced active verification against `staging` and `production` routed strictly through `security_suite.roe_guard` loopback proxy (`127.0.0.1:8899`). Records blocked production probes to `staging_replay.sarif`. |
-| **`cra-compliance-agent`** | `skills/cra-compliance-agent/SKILL.md` | EU CRA Annex I/IV traceability matrix from SBOM + enriched SARIF with fail-closed `Manual Review` rules (stale DB > `48h`, stale frameworks > `90d`, offline MCP, or procedural/legal clauses). Includes `evidence-checklist.md`. |
+| Group | Skill | Path | When to Use |
+| :--- | :--- | :--- | :--- |
+| **A — Scan Execution** | **`security-scan-agent`** | `skills/security-scan-agent/SKILL.md` | One-command local static, secret, and SCA scan via `security_suite.scan` (`trivy`, `gitleaks`, `osv-scanner`, `semgrep` → `enriched.sarif` + `report.md`). |
+| **A — Scan Execution** | **`pentest-scan-agent`** | `skills/pentest-scan-agent/SKILL.md` | Install and execute ROE-gated active pentest tools (`nuclei`, `zap`, `ffuf`, `nmap`) strictly through `security_suite.roe_guard`. |
+| **B — Triage & Policy** | **`code-security-agent`** | `skills/code-security-agent/SKILL.md` | Deep triage from `enriched.sarif`, extended surface scanners (`checkov`, `kubescape`, `zizmor`, `actionlint`, `cppcheck`, `codeql`, `cosign`), GraphRAG lookup, and minimal fix patches. |
+| **B — Triage & Policy** | **`pentest-agent`** | `skills/pentest-agent/SKILL.md` | Engagement policy, surface playbooks, fail-closed production/MITM/kill-switch rules, and `staging_replay.sarif` analysis. |
+| **C — Compliance** | **`cra-compliance-agent`** | `skills/cra-compliance-agent/SKILL.md` | EU CRA Annex I/IV traceability matrix from SBOM + `enriched.sarif` with fail-closed `Manual Review` rules. Includes `evidence-checklist.md`. |
 
 ### Surface Playbooks (`skills/shared/surfaces/`)
 
@@ -343,6 +345,37 @@ All skills live under `skills/` and enforce strict tool allowlists, data-vs-inst
 | **OWASP ZAP** | HTTP via proxy | Allowed via proxy | Must route exclusively through `127.0.0.1:8899` |
 | **ffuf** | HTTP via proxy | Allowed via proxy | Rate-limited by proxy token bucket (`max_rps`) |
 | **Nmap** | **Blocked** | Allowed | No HTTP proxy support; strictly rejected in `production` |
+
+### Installing & Auditing Scanner Tools
+
+Use [scripts/install_scanners.sh](scripts/install_scanners.sh) (or `Makefile` shortcuts) to audit or install scanners by group via Homebrew on macOS:
+
+```bash
+# Audit installed vs missing scanners across all groups
+make check-scanners
+# or: ./scripts/install_scanners.sh --check
+
+# Install by group: core | extended | pentest | all
+make install-scanners GROUP=core      # trivy, gitleaks, osv-scanner, semgrep
+make install-scanners GROUP=extended  # checkov, kubescape, zizmor, actionlint, cppcheck, cosign, codeql
+make install-scanners GROUP=pentest   # nuclei, ffuf, nmap, zap (OWASP ZAP)
+make install-scanners GROUP=all
+```
+
+### One-Command Local Code Scan (`security_suite.scan`)
+
+Runs available `core` scanners against a target file/repo, redacts secrets, deduplicates, joins `cra_security_graphrag` via `security_suite.normalizer`, and outputs `enriched.sarif` + `report.md`:
+
+```bash
+.venv/bin/python -m security_suite.scan \
+  --target /path/to/repo \
+  --out-dir scan-output \
+  --env local \
+  --surface web-api \
+  --surface-mode code_security
+```
+
+Pass `--scanners trivy gitleaks` to select specific scanners, or `--fail-on-stale` to exit with code `3` when the KB or MCP server is stale/offline.
 
 ### Enriching Any Scanner SARIF Output
 

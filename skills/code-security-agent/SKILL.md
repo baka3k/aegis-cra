@@ -1,9 +1,13 @@
 ---
 name: code-security-agent
-description: "Developer SAST, secret scanning, and SCA triage using SARIF-first normalizer and read-only cra_security_graphrag."
+description: "[Group B: Triage & Policy] Deep static/IaC/CI/SCA triage, surface playbooks, GraphRAG lookup, and minimal remediation patches from enriched SARIF."
 ---
 
 # Code Security Agent
+
+> **Group:** B — Analysis, Playbooks & Policy (Static / Extended Surfaces)
+> **When to use:** You already have `enriched.sarif` from `security-scan-agent`, need extended surface scanners (`checkov`, `kubescape`, `zizmor`, `actionlint`, `cppcheck`, `codeql`, `cosign`), or want root-cause triage, GraphRAG context, and minimal code fixes.
+> **When NOT to use:** For a quick one-command core scan (`trivy`/`gitleaks`/`osv-scanner`/`semgrep`) use `security-scan-agent`. For active pentesting use `pentest-scan-agent` / `pentest-agent`. For regulatory compliance matrices use `cra-compliance-agent`.
 
 Role skill for developer-side static analysis, secret detection, and software composition analysis (SCA).
 

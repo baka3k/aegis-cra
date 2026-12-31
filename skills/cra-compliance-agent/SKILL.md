@@ -1,9 +1,13 @@
 ---
 name: cra-compliance-agent
-description: "EU Cyber Resilience Act (CRA) Annex I/IV traceability matrix from SBOM and enriched SARIF with fail-closed rules."
+description: "[Group C: Compliance] EU Cyber Resilience Act (CRA) Annex I/IV traceability matrix from SBOM and enriched SARIF with fail-closed Manual Review rules."
 ---
 
 # CRA Compliance Agent
+
+> **Group:** C — Compliance & Reporting
+> **When to use:** Turning SBOMs (`CycloneDX`/`SPDX`) and `enriched.sarif` reports into an EU CRA Annex I/IV pre-assessment traceability matrix with `Pass` / `Fail` / `Manual Review` status.
+> **When NOT to use:** For running code or active scans use `security-scan-agent` / `pentest-scan-agent`. For developer-side vulnerability patching use `code-security-agent`.
 
 Role skill for building evidence-backed **EU Cyber Resilience Act (CRA – Regulation (EU) 2024/2847)** technical pre-assessment matrices from SBOMs and enriched `SARIF 2.1.0` reports.
 
